@@ -1,0 +1,799 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import "./EstoquePage.css";
+
+/* ========================
+   DADOS MOCK (trocar por estoque.api.js)
+======================== */
+
+const MENU = [
+  { label: "Pedidos", icon: "pedidos", rota: "/pedidos" },
+  { label: "Cardápio", icon: "cardapio", rota: "/cardapio" },
+  { label: "Visão geral", icon: "visao", rota: "/visao-geral" },
+  { label: "Estoque", icon: "estoque", rota: "/estoque", ativo: true },
+  { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
+];
+
+const UNIDADES = [
+  { value: "kg", label: "Quilograma (kg)" },
+  { value: "g", label: "Grama (g)" },
+  { value: "L", label: "Litro (L)" },
+  { value: "ml", label: "Mililitro (ml)" },
+  { value: "un", label: "Unidade (un)" },
+];
+
+const INGREDIENTES_MOCK = [
+  { id: 1, nome: "Cogumelo fresco", unidade: "kg", saldo: 0.8, minimo: 2 },
+  { id: 2, nome: "Arroz arbóreo", unidade: "kg", saldo: 8, minimo: 3 },
+  { id: 3, nome: "Salmão", unidade: "kg", saldo: 4, minimo: 2 },
+  { id: 4, nome: "Folhas verdes", unidade: "kg", saldo: 3, minimo: 1 },
+  { id: 5, nome: "Tomate", unidade: "kg", saldo: 0, minimo: 2 },
+  { id: 6, nome: "Filé mignon", unidade: "kg", saldo: 6.5, minimo: 3 },
+  { id: 7, nome: "Queijo parmesão", unidade: "kg", saldo: 1.2, minimo: 2 },
+  { id: 8, nome: "Azeite extravirgem", unidade: "L", saldo: 5, minimo: 2 },
+];
+
+const POR_PAGINA = 5;
+
+const FORM_INICIAL = {
+  nome: "",
+  unidade: "kg",
+  saldo: "",
+  minimo: "",
+};
+
+/* ========================
+   AUXILIARES
+======================== */
+
+function Icon({ name }) {
+  const paths = {
+    pedidos: <path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z" />,
+    cardapio: <path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 2-3 5-3 8h3v10" />,
+    visao: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
+    estoque: <path d="M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10" />,
+    usuarios: (
+      <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .8 3.5 2.8 3.5 6" />
+      </>
+    ),
+  };
+
+  return (
+    <svg
+      className="sidebar__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+function IconeLapis() {
+  return (
+    <svg
+      className="est-modal__lapis"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function calcularStatus(saldo, minimo) {
+  if (Number(saldo) <= 0) {
+    return { key: "esgotado", label: "Esgotado", cor: "red" };
+  }
+  if (Number(saldo) < Number(minimo)) {
+    return { key: "baixo", label: "Baixo", cor: "yellow" };
+  }
+  return { key: "regular", label: "Regular", cor: "green" };
+}
+
+function formatarQuantidade(valor, unidade) {
+  const num = Number(valor);
+  const formatado = Number.isInteger(num)
+    ? String(num)
+    : num.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+  return `${formatado} ${unidade}`;
+}
+
+function parseNumero(texto) {
+  if (typeof texto === "number") return texto;
+  const limpo = String(texto).replace(",", ".").trim();
+  if (limpo === "") return NaN;
+  return Number(limpo);
+}
+
+/* ========================
+   PÁGINA
+======================== */
+
+export default function EstoquePage() {
+  const navigate = useNavigate();
+
+  const [ingredientes, setIngredientes] = useState(INGREDIENTES_MOCK);
+  const [busca, setBusca] = useState("");
+  const [filtroStatus, setFiltroStatus] = useState("todos");
+  const [pagina, setPagina] = useState(1);
+
+  // Formulário lateral (Cadastrar ingrediente)
+  const [form, setForm] = useState(FORM_INICIAL);
+
+  // Pop-up de feedback: null | { tipo: "sucesso" | "erro", titulo: string, descricao: string }
+  const [modalFeedback, setModalFeedback] = useState(null);
+
+  // Modal CRUD do ingrediente: null | { modo: "visualizar" | "editar" | "excluir", item }
+  const [modalItem, setModalItem] = useState(null);
+  const [formEdicao, setFormEdicao] = useState({
+    nome: "",
+    unidade: "kg",
+    saldo: "",
+    minimo: "",
+  });
+
+  // KPIs calculados dinamicamente
+  const totalCadastrados = ingredientes.length;
+  const totalAbaixoMinimo = ingredientes.filter(
+    (i) => calcularStatus(i.saldo, i.minimo).key === "baixo"
+  ).length;
+  const esgotados = ingredientes.filter(
+    (i) => calcularStatus(i.saldo, i.minimo).key === "esgotado"
+  );
+
+  const filtrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return ingredientes.filter((item) => {
+      const status = calcularStatus(item.saldo, item.minimo).key;
+      const bateBusca = !termo || item.nome.toLowerCase().includes(termo);
+      const bateStatus = filtroStatus === "todos" || status === filtroStatus;
+      return bateBusca && bateStatus;
+    });
+  }, [ingredientes, busca, filtroStatus]);
+
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const visiveis = filtrados.slice(
+    (paginaAtual - 1) * POR_PAGINA,
+    paginaAtual * POR_PAGINA
+  );
+
+  function handleLogout(e) {
+    e.preventDefault();
+    localStorage.removeItem("token");
+    localStorage.removeItem("usuario");
+    navigate("/login");
+  }
+
+  function handleChange(e) {
+    const { name, value } = e.target;
+    setForm((f) => ({ ...f, [name]: value }));
+  }
+
+  function handleEdicaoChange(e) {
+    const { name, value } = e.target;
+    setFormEdicao((f) => ({ ...f, [name]: value }));
+  }
+
+  function abrirModalItem(modo, item) {
+    setFormEdicao({
+      nome: item.nome,
+      unidade: item.unidade,
+      saldo: String(item.saldo).replace(".", ","),
+      minimo: String(item.minimo).replace(".", ","),
+    });
+    setModalItem({ modo, item });
+  }
+
+  function handleSalvarNovo(e) {
+    e.preventDefault();
+
+    const nomeLimpo = form.nome.trim();
+    const saldoNum = parseNumero(form.saldo);
+    const minimoNum = parseNumero(form.minimo);
+
+    const jaExiste = ingredientes.some(
+      (i) => i.nome.toLowerCase() === nomeLimpo.toLowerCase()
+    );
+
+    if (
+      nomeLimpo.length < 2 ||
+      Number.isNaN(saldoNum) ||
+      saldoNum < 0 ||
+      Number.isNaN(minimoNum) ||
+      minimoNum < 0 ||
+      jaExiste
+    ) {
+      setModalFeedback({
+  tipo: "erro",
+  titulo: "Erro ao atualizar estoque.",
+  descricao:
+    "Confira se as informações estão coerentes e tente novamente. Se o problema persistir, consulte um técnico.",
+});
+      return;
+    }
+
+    const novo = {
+      id: Date.now(),
+      nome: nomeLimpo,
+      unidade: form.unidade,
+      saldo: saldoNum,
+      minimo: minimoNum,
+    };
+
+    setIngredientes((lista) => [novo, ...lista]);
+    setForm(FORM_INICIAL);
+    setPagina(1);
+    setModalFeedback({
+      tipo: "sucesso",
+      titulo: "Estoque atualizado com sucesso!",
+      descricao: `O ingrediente "${novo.nome}" foi registrado e a disponibilidade do cardápio foi sincronizada.`,
+    });
+  }
+
+  function handleSalvarEdicao(e) {
+    e.preventDefault();
+    if (!modalItem) return;
+
+    const nomeLimpo = formEdicao.nome.trim();
+    const saldoNum = parseNumero(formEdicao.saldo);
+    const minimoNum = parseNumero(formEdicao.minimo);
+
+    if (
+      nomeLimpo.length < 2 ||
+      Number.isNaN(saldoNum) ||
+      saldoNum < 0 ||
+      Number.isNaN(minimoNum) ||
+      minimoNum < 0
+    ) {
+      setModalItem(null);
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Falha ao atualizar o estoque.",
+        descricao:
+          "Os valores de quantidade ou estoque mínimo são inválidos. Confira os campos e tente novamente.",
+      });
+      return;
+    }
+
+    setIngredientes((lista) =>
+      lista.map((i) =>
+        i.id === modalItem.item.id
+          ? {
+              ...i,
+              nome: nomeLimpo,
+              unidade: formEdicao.unidade,
+              saldo: saldoNum,
+              minimo: minimoNum,
+            }
+          : i
+      )
+    );
+    setModalItem(null);
+    setModalFeedback({
+      tipo: "sucesso",
+      titulo: "Estoque atualizado com sucesso!",
+      descricao: `As quantidades de "${nomeLimpo}" foram atualizadas para toda a operação.`,
+    });
+  }
+
+  function handleConfirmarExclusao() {
+    if (!modalItem) return;
+    const removido = modalItem.item;
+    setIngredientes((lista) => lista.filter((i) => i.id !== removido.id));
+    setModalItem(null);
+    setModalFeedback({
+      tipo: "sucesso",
+      titulo: "Ingrediente removido do estoque!",
+      descricao: `"${removido.nome}" foi excluído da lista de insumos da cozinha.`,
+    });
+  }
+
+  return (
+    <div className="est-layout">
+      {/* ===== POP-UP DE FEEDBACK: ESTOQUE ATUALIZADO / FALHA ===== */}
+      {modalFeedback && (
+        <div
+          className="est-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setModalFeedback(null)}
+        >
+          <div
+            className={`est-popup est-popup--${modalFeedback.tipo}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="est-popup__corpo">
+              <span className="est-popup__tag">
+                {modalFeedback.tipo === "sucesso" ? "ESTOQUE ATUALIZADO" : "OPS..."}
+              </span>
+              <h3 className="est-popup__titulo">{modalFeedback.titulo}</h3>
+              <p className="est-popup__descricao">{modalFeedback.descricao}</p>
+            </div>
+            <button
+              type="button"
+              className="est-popup__rodape"
+              onClick={() => setModalFeedback(null)}
+            >
+              <span>Voltar para Estoque</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===== MODAL CRUD: VISUALIZAR / EDITAR / EXCLUIR INGREDIENTE ===== */}
+      {modalItem && (
+        <div
+          className="est-overlay est-overlay--centro"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setModalItem(null)}
+        >
+          <form
+            className={`est-modal est-modal--${modalItem.modo}`}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSalvarEdicao}
+            noValidate
+          >
+            <button
+              type="button"
+              className="est-modal__fechar"
+              aria-label="Fechar modal"
+              onClick={() => setModalItem(null)}
+            >
+              ×
+            </button>
+
+            <h3 className="est-modal__titulo">
+              {modalItem.modo === "visualizar" && "Dados do ingrediente"}
+              {modalItem.modo === "editar" && "Editar ingrediente"}
+              {modalItem.modo === "excluir" && "Deseja excluir este ingrediente?"}
+            </h3>
+
+            <div className="est-modal__campos">
+              <label className="est-campo">
+                <span>Nome do ingrediente</span>
+                <div className="est-modal__input-wrap">
+                  <input
+                    type="text"
+                    name="nome"
+                    className="est-input"
+                    value={formEdicao.nome}
+                    onChange={handleEdicaoChange}
+                    readOnly={modalItem.modo !== "editar"}
+                  />
+                  {modalItem.modo === "editar" && <IconeLapis />}
+                </div>
+              </label>
+
+              <label className="est-campo">
+                <span>Unidade de medida</span>
+                <select
+                  name="unidade"
+                  className="est-input"
+                  value={formEdicao.unidade}
+                  onChange={handleEdicaoChange}
+                  disabled={modalItem.modo !== "editar"}
+                >
+                  {UNIDADES.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="est-modal__dupla">
+                <label className="est-campo">
+                  <span>Quantidade atual</span>
+                  <div className="est-modal__input-wrap">
+                    <input
+                      type="text"
+                      name="saldo"
+                      className="est-input"
+                      value={formEdicao.saldo}
+                      onChange={handleEdicaoChange}
+                      readOnly={modalItem.modo !== "editar"}
+                    />
+                    {modalItem.modo === "editar" && <IconeLapis />}
+                  </div>
+                </label>
+
+                <label className="est-campo">
+                  <span>Estoque mínimo</span>
+                  <div className="est-modal__input-wrap">
+                    <input
+                      type="text"
+                      name="minimo"
+                      className="est-input"
+                      value={formEdicao.minimo}
+                      onChange={handleEdicaoChange}
+                      readOnly={modalItem.modo !== "editar"}
+                    />
+                    {modalItem.modo === "editar" && <IconeLapis />}
+                  </div>
+                </label>
+              </div>
+
+              <label className="est-campo">
+                <span>Status calculado</span>
+                <input
+                  type="text"
+                  className="est-input"
+                  value={
+                    calcularStatus(
+                      parseNumero(formEdicao.saldo) || 0,
+                      parseNumero(formEdicao.minimo) || 0
+                    ).label
+                  }
+                  readOnly
+                />
+              </label>
+            </div>
+
+            {modalItem.modo === "visualizar" && (
+              <div className="est-modal__acoes">
+                <button
+                  type="button"
+                  className="est-modal__btn est-modal__btn--verde"
+                  onClick={() => setModalItem((m) => ({ ...m, modo: "editar" }))}
+                >
+                  Editar ingrediente
+                </button>
+                <button
+                  type="button"
+                  className="est-modal__btn est-modal__btn--vermelho"
+                  onClick={() => setModalItem((m) => ({ ...m, modo: "excluir" }))}
+                >
+                  Excluir ingrediente
+                </button>
+              </div>
+            )}
+
+            {modalItem.modo === "editar" && (
+              <div className="est-modal__acoes">
+                <button
+                  type="button"
+                  className="est-modal__btn est-modal__btn--vermelho"
+                  onClick={() => setModalItem(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="est-modal__btn est-modal__btn--verde"
+                >
+                  Salvar alterações
+                </button>
+              </div>
+            )}
+
+            {modalItem.modo === "excluir" && (
+              <div className="est-modal__acoes">
+                <button
+                  type="button"
+                  className="est-modal__btn est-modal__btn--verde"
+                  onClick={() => setModalItem(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="est-modal__btn est-modal__btn--vermelho"
+                  onClick={handleConfirmarExclusao}
+                >
+                  Excluir
+                </button>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* ===== SIDEBAR ===== */}
+      <aside className="sidebar">
+        <div className="sidebar__top">
+          <div className="sidebar__brand">
+            <h1>
+              padre
+              <br />
+              bueno
+            </h1>
+            <span>GESTÃO DE RESTAURANTE</span>
+          </div>
+
+          <p className="sidebar__section">OPERAÇÃO</p>
+
+          <nav className="sidebar__nav">
+            {MENU.map((item) => (
+              <a
+                key={item.label}
+                href={item.rota}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(item.rota);
+                }}
+                className={`sidebar__link ${item.ativo ? "sidebar__link--active" : ""}`}
+              >
+                <Icon name={item.icon} />
+                {item.label}
+              </a>
+            ))}
+          </nav>
+        </div>
+
+        <div className="sidebar__footer">
+          <strong>Restaurante e Cantina Padre Bueno</strong>
+          <span>Administrador</span>
+          <a href="/login" onClick={handleLogout}>
+            Sair da conta
+          </a>
+        </div>
+      </aside>
+
+      {/* ===== CONTEÚDO PRINCIPAL ===== */}
+      <div className="est-main">
+        <header className="topbar">
+          <span className="topbar__breadcrumb">Operação / Estoque</span>
+
+          <div className="topbar__right">
+            <span className="topbar__sync">
+              <i className="topbar__dot" />
+              Sincronizado agora
+            </span>
+            <div className="topbar__user">
+              <strong>Marina Costa</strong>
+              <span>Administrador</span>
+            </div>
+          </div>
+        </header>
+
+        <main className="est-content">
+          {/* Banner superior */}
+          <section className="est-banner">
+            <h4>Estoque da cozinha</h4>
+            <p>Ingredientes e disponibilidade, sempre conectados.</p>
+          </section>
+
+          {/* 3 Cards de KPI */}
+          <section className="est-kpis" aria-label="Resumo do estoque">
+            <article className="est-kpi est-kpi--green">
+              <strong className="est-kpi__numero">
+                {String(totalCadastrados).padStart(2, "0")}
+              </strong>
+              <span>Ingredientes cadastrados</span>
+            </article>
+
+            <article className="est-kpi est-kpi--yellow">
+              <strong className="est-kpi__numero">
+                {String(totalAbaixoMinimo).padStart(2, "0")}
+              </strong>
+              <span>Abaixo do mínimo</span>
+            </article>
+
+            <article className="est-kpi est-kpi--red">
+              <strong className="est-kpi__numero">
+                {String(esgotados.length).padStart(2, "0")}
+              </strong>
+              <span>Sem estoque</span>
+            </article>
+          </section>
+
+          {/* Grid principal: Tabela à esquerda + Cadastro à direita */}
+          <div className="est-grid">
+            {/* Lista de ingredientes */}
+            <section className="est-card est-lista">
+              <div className="est-lista__filtros">
+                <input
+                  type="text"
+                  className="est-input"
+                  placeholder="Buscar ingrediente"
+                  value={busca}
+                  onChange={(e) => {
+                    setBusca(e.target.value);
+                    setPagina(1);
+                  }}
+                />
+                <select
+                  className="est-input"
+                  value={filtroStatus}
+                  onChange={(e) => {
+                    setFiltroStatus(e.target.value);
+                    setPagina(1);
+                  }}
+                >
+                  <option value="todos">Status: todos</option>
+                  <option value="regular">Regular</option>
+                  <option value="baixo">Baixo</option>
+                  <option value="esgotado">Esgotado</option>
+                </select>
+              </div>
+
+              <table className="est-tabela">
+                <thead>
+                  <tr>
+                    <th>Ingrediente</th>
+                    <th>Saldo</th>
+                    <th>Mínimo</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visiveis.map((item) => {
+                    const st = calcularStatus(item.saldo, item.minimo);
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <strong
+                            className="est-tabela__nome"
+                            onClick={() => abrirModalItem("visualizar", item)}
+                          >
+                            {item.nome}
+                          </strong>
+                        </td>
+                        <td>{formatarQuantidade(item.saldo, item.unidade)}</td>
+                        <td>{formatarQuantidade(item.minimo, item.unidade)}</td>
+                        <td>
+                          <span className={`est-badge est-badge--${st.cor}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="est-acoes">
+                            <button
+                              type="button"
+                              className="est-acao est-acao--editar"
+                              onClick={() => abrirModalItem("editar", item)}
+                            >
+                              Editar
+                            </button>
+                            <span className="est-acoes__sep">/</span>
+                            <button
+                              type="button"
+                              className="est-acao est-acao--excluir"
+                              onClick={() => abrirModalItem("excluir", item)}
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {visiveis.length === 0 && (
+                    <tr>
+                      <td colSpan="5" className="est-tabela__vazio">
+                        Nenhum ingrediente encontrado.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              <div className="est-paginacao">
+                <span>
+                  Exibindo {visiveis.length} de {filtrados.length} ingredientes
+                </span>
+
+                {totalPaginas > 1 && (
+                  <div className="est-paginacao__controles">
+                    <button
+                      type="button"
+                      className="est-paginacao__btn"
+                      disabled={paginaAtual <= 1}
+                      onClick={() => setPagina(paginaAtual - 1)}
+                    >
+                      ← Anterior
+                    </button>
+                    <span>
+                      {paginaAtual} / {totalPaginas}
+                    </span>
+                    <button
+                      type="button"
+                      className="est-paginacao__btn"
+                      disabled={paginaAtual >= totalPaginas}
+                      onClick={() => setPagina(paginaAtual + 1)}
+                    >
+                      Próxima →
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Formulário lateral: Cadastrar ingrediente */}
+            <form className="est-form" onSubmit={handleSalvarNovo} noValidate>
+              <h3>Cadastrar ingrediente</h3>
+
+              <label className="est-campo">
+                <span>Nome do ingrediente</span>
+                <input
+                  type="text"
+                  name="nome"
+                  className="est-input"
+                  placeholder="Ex.: cogumelo fresco"
+                  value={form.nome}
+                  onChange={handleChange}
+                />
+              </label>
+
+              <label className="est-campo">
+                <span>Unidade de medida</span>
+                <select
+                  name="unidade"
+                  className="est-input"
+                  value={form.unidade}
+                  onChange={handleChange}
+                >
+                  {UNIDADES.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="est-campo">
+                <span>Quantidade atual</span>
+                <input
+                  type="text"
+                  name="saldo"
+                  className="est-input"
+                  placeholder="0,00"
+                  value={form.saldo}
+                  onChange={handleChange}
+                />
+              </label>
+
+              <label className="est-campo">
+                <span>Estoque mínimo</span>
+                <input
+                  type="text"
+                  name="minimo"
+                  className="est-input"
+                  placeholder="0,00"
+                  value={form.minimo}
+                  onChange={handleChange}
+                />
+              </label>
+
+              <button type="submit" className="est-btn-salvar">
+                Salvar ingrediente
+              </button>
+            </form>
+          </div>
+
+          {/* Faixa inferior de alerta de itens sem estoque */}
+          {esgotados.length > 0 && (
+            <div className="est-alerta-rodape">
+              <strong>
+                {esgotados.map((e) => e.nome).join(", ")} sem estoque: pratos que
+                dependem dele ficam indisponíveis para novos pedidos.
+              </strong>
+              <span>
+                A reposição atualiza a disponibilidade do cardápio para todos os perfis.
+              </span>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
