@@ -1,9 +1,19 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { listarIngredientes } from "../../services/estoque.api";
+import {
+  atualizarPrato,
+  cadastrarPrato,
+  converterArquivoParaDataUrl,
+  excluirPrato,
+  IMAGEM_PADRAO_PRATO,
+  listarPratosCardapio,
+  salvarFotoPratoLocal,
+} from "../../services/pratos.api";
 import "./CardapioPage.css";
 
 /* ========================
-   DADOS MOCK (trocar por cardapio.api.js)
+   CONSTANTES
 ======================== */
 
 const MENU = [
@@ -12,90 +22,6 @@ const MENU = [
   { label: "Visão geral", icon: "visao", rota: "/visao-geral" },
   { label: "Estoque", icon: "estoque", rota: "/estoque" },
   { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
-];
-
-const INGREDIENTES_ESTOQUE = [
-  { id: 1, nome: "Arroz arbóreo", unidade: "kg", saldo: 8 },
-  { id: 2, nome: "Cogumelo fresco", unidade: "kg", saldo: 0.8 },
-  { id: 3, nome: "Parmesão", unidade: "kg", saldo: 1.2 },
-  { id: 4, nome: "Filé mignon", unidade: "kg", saldo: 6.5 },
-  { id: 5, nome: "Salmão", unidade: "kg", saldo: 4 },
-  { id: 6, nome: "Folhas verdes", unidade: "kg", saldo: 3 },
-  { id: 7, nome: "Tomate", unidade: "kg", saldo: 0 },
-  { id: 8, nome: "Azeite extravirgem", unidade: "L", saldo: 5 },
-];
-
-const PRATOS_INICIAIS = [
-  {
-    id: 1,
-    nome: "Risoto de cogumelos",
-    preco: 48.0,
-    disponivel: true,
-    imagem:
-      "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=600&q=80",
-    receita: [
-      { id: 1, nome: "Arroz arbóreo", quantidade: "0,12", unidade: "kg" },
-      { id: 2, nome: "Cogumelo fresco", quantidade: "0,10", unidade: "kg" },
-      { id: 3, nome: "Parmesão", quantidade: "0,03", unidade: "kg" },
-    ],
-  },
-  {
-    id: 2,
-    nome: "Filé ao molho madeira",
-    preco: 64.0,
-    disponivel: true,
-    imagem:
-      "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80",
-    receita: [
-      { id: 4, nome: "Filé mignon", quantidade: "0,22", unidade: "kg" },
-      { id: 8, nome: "Azeite extravirgem", quantidade: "0,02", unidade: "L" },
-    ],
-  },
-  {
-    id: 3,
-    nome: "Salmão grelhado",
-    preco: 58.0,
-    disponivel: true,
-    imagem:
-      "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80",
-    receita: [
-      { id: 5, nome: "Salmão", quantidade: "0,20", unidade: "kg" },
-      { id: 6, nome: "Folhas verdes", quantidade: "0,08", unidade: "kg" },
-    ],
-  },
-  {
-    id: 4,
-    nome: "Salada da casa",
-    preco: 28.0,
-    disponivel: true,
-    imagem:
-      "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=600&q=80",
-    receita: [
-      { id: 6, nome: "Folhas verdes", quantidade: "0,15", unidade: "kg" },
-      { id: 8, nome: "Azeite extravirgem", quantidade: "0,02", unidade: "L" },
-    ],
-  },
-  {
-    id: 5,
-    nome: "Bruschetta de tomate",
-    preco: 24.0,
-    disponivel: false,
-    imagem:
-      "https://images.unsplash.com/photo-1572695157366-5e585ab2b69f?auto=format&fit=crop&w=600&q=80",
-    receita: [
-      { id: 7, nome: "Tomate", quantidade: "0,12", unidade: "kg" },
-      { id: 8, nome: "Azeite extravirgem", quantidade: "0,02", unidade: "L" },
-    ],
-  },
-];
-
-const IMAGEM_PADRAO_PRATO =
-  "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=600&q=80";
-
-const RECEITA_INICIAL_FORM = [
-  { id: 1, nome: "Arroz arbóreo", quantidade: "0,12", unidade: "kg" },
-  { id: 2, nome: "Cogumelo fresco", quantidade: "0,10", unidade: "kg" },
-  { id: 3, nome: "Parmesão", quantidade: "0,03", unidade: "kg" },
 ];
 
 /* ========================
@@ -163,14 +89,10 @@ function parsePreco(texto) {
   return Number(limpo);
 }
 
-function verificarDisponibilidade(receita) {
-  if (!receita || receita.length === 0) return true;
-  return receita.every((item) => {
-    const noEstoque = INGREDIENTES_ESTOQUE.find((e) => e.id === item.id);
-    if (!noEstoque) return true;
-    const qtdNecessaria = Number(String(item.quantidade).replace(",", ".")) || 0;
-    return noEstoque.saldo > 0 && noEstoque.saldo >= qtdNecessaria;
-  });
+function parseQuantidade(texto) {
+  const limpo = String(texto ?? "").replace(",", ".").trim();
+  if (!limpo) return NaN;
+  return Number(limpo);
 }
 
 /* ========================
@@ -181,14 +103,18 @@ export default function CardapioPage() {
   const navigate = useNavigate();
   const inputFotoRef = useRef(null);
 
-  const [pratos, setPratos] = useState(PRATOS_INICIAIS);
+  const [pratos, setPratos] = useState([]);
+  const [ingredientesEstoque, setIngredientesEstoque] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+
   const [abaFiltro, setAbaFiltro] = useState("todos");
 
   // Formulário lateral (Novo prato)
   const [nomePrato, setNomePrato] = useState("");
   const [precoPrato, setPrecoPrato] = useState("");
   const [ingredienteSelecionado, setIngredienteSelecionado] = useState("");
-  const [receitaForm, setReceitaForm] = useState(RECEITA_INICIAL_FORM);
+  const [receitaForm, setReceitaForm] = useState([]);
 
   // Pop-up de feedback
   const [modalFeedback, setModalFeedback] = useState(null);
@@ -199,11 +125,38 @@ export default function CardapioPage() {
   const [adicionandoIngModal, setAdicionandoIngModal] = useState(false);
   const [formEdicao, setFormEdicao] = useState({
     nome: "",
+    descricao: "",
     preco: "",
     imagem: "",
     disponivel: true,
     receita: [],
   });
+
+  const carregarDados = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const [listaPratos, listaIngredientes] = await Promise.all([
+        listarPratosCardapio(),
+        listarIngredientes(),
+      ]);
+      setPratos(listaPratos);
+      setIngredientesEstoque(listaIngredientes);
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao carregar cardápio.",
+        descricao:
+          err.message ||
+          "Não foi possível sincronizar os pratos e ingredientes com o servidor.",
+      });
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarDados();
+  }, [carregarDados]);
 
   const totalDisponiveis = pratos.filter((p) => p.disponivel).length;
   const totalIndisponiveis = pratos.filter((p) => !p.disponivel).length;
@@ -226,7 +179,7 @@ export default function CardapioPage() {
     const id = Number(idStr);
     if (!id) return;
 
-    const base = INGREDIENTES_ESTOQUE.find((i) => i.id === id);
+    const base = ingredientesEstoque.find((i) => i.id === id);
     if (!base || receitaForm.some((r) => r.id === id)) return;
 
     setReceitaForm((lista) => [
@@ -245,52 +198,71 @@ export default function CardapioPage() {
     setReceitaForm((lista) => lista.filter((r) => r.id !== id));
   }
 
-  function handleSalvarNovoPrato(e) {
+  async function handleSalvarNovoPrato(e) {
     e.preventDefault();
+    if (salvando) return;
 
     const nomeLimpo = nomePrato.trim();
     const precoNum = parsePreco(precoPrato);
+    const quantidadesValidas =
+      receitaForm.length > 0 &&
+      receitaForm.every((r) => {
+        const q = parseQuantidade(r.quantidade);
+        return !Number.isNaN(q) && q > 0;
+      });
 
     if (
       nomeLimpo.length < 3 ||
       Number.isNaN(precoNum) ||
       precoNum <= 0 ||
-      receitaForm.length === 0
+      !quantidadesValidas
     ) {
       setModalFeedback({
         tipo: "erro",
         titulo: "Erro ao cadastrar novo prato.",
         descricao:
-          "Ocorreu um erro ao tentar registrar um novo prato. Confira se todos os ingredientes já estão cadastrados. Se o problema persistir, consulte um técnico.",
+          "Confira o nome, o preço de venda e garanta que todos os ingredientes tenham quantidade maior que zero.",
       });
       return;
     }
 
-    const disponivel = verificarDisponibilidade(receitaForm);
-    const novoPrato = {
-      id: Date.now(),
-      nome: nomeLimpo,
-      preco: precoNum,
-      disponivel,
-      imagem: IMAGEM_PADRAO_PRATO,
-      receita: receitaForm,
-    };
+    setSalvando(true);
+    try {
+      await cadastrarPrato({
+        nome: nomeLimpo,
+        preco: precoNum,
+        receita: receitaForm,
+        imagem: IMAGEM_PADRAO_PRATO,
+      });
 
-    setPratos((lista) => [novoPrato, ...lista]);
-    setNomePrato("");
-    setPrecoPrato("");
-    setReceitaForm([]);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Novo prato adicionado com sucesso!",
-      descricao:
-        "Novo prato adicionado ao cardápio com sucesso. Você pode alterar a qualquer momento.",
-    });
+      const listaAtualizada = await listarPratosCardapio();
+      setPratos(listaAtualizada);
+      setNomePrato("");
+      setPrecoPrato("");
+      setReceitaForm([]);
+      setModalFeedback({
+        tipo: "sucesso",
+        titulo: "Novo prato adicionado com sucesso!",
+        descricao:
+          "Novo prato adicionado ao cardápio com sucesso. Você pode alterar a qualquer momento.",
+      });
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao cadastrar novo prato.",
+        descricao:
+          err.message ||
+          "Ocorreu um erro ao tentar registrar um novo prato. Confira se o nome já não existe.",
+      });
+    } finally {
+      setSalvando(false);
+    }
   }
 
   function abrirModalPrato(modo, prato) {
     setFormEdicao({
       nome: prato.nome,
+      descricao: prato.descricao || "",
       preco: `R$ ${prato.preco.toFixed(2).replace(".", ",")}`,
       imagem: prato.imagem,
       disponivel: prato.disponivel,
@@ -301,11 +273,28 @@ export default function CardapioPage() {
     setModalPrato({ modo, prato });
   }
 
-  function handleUploadFoto(e) {
+  async function handleUploadFoto(e) {
     const arquivo = e.target.files?.[0];
-    if (!arquivo) return;
-    const urlPreview = URL.createObjectURL(arquivo);
-    setFormEdicao((f) => ({ ...f, imagem: urlPreview }));
+    if (!arquivo || !modalPrato) return;
+
+    try {
+      const dataUrl = await converterArquivoParaDataUrl(arquivo);
+      salvarFotoPratoLocal(modalPrato.prato.id, dataUrl);
+      setFormEdicao((f) => ({ ...f, imagem: dataUrl }));
+      setPratos((lista) =>
+        lista.map((p) =>
+          p.id === modalPrato.prato.id ? { ...p, imagem: dataUrl } : p
+        )
+      );
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao carregar foto.",
+        descricao: err.message || "Não foi possível processar a imagem escolhida.",
+      });
+    } finally {
+      e.target.value = "";
+    }
   }
 
   function handleModalQtdIngrediente(id, novaQtd) {
@@ -329,7 +318,7 @@ export default function CardapioPage() {
     const id = Number(idStr);
     if (!id) return;
 
-    const base = INGREDIENTES_ESTOQUE.find((i) => i.id === id);
+    const base = ingredientesEstoque.find((i) => i.id === id);
     if (!base || formEdicao.receita.some((r) => r.id === id)) return;
 
     setFormEdicao((f) => ({
@@ -341,55 +330,89 @@ export default function CardapioPage() {
     }));
   }
 
-  function handleSalvarEdicao(e) {
+  async function handleSalvarEdicao(e) {
     e.preventDefault();
-    if (!modalPrato) return;
+    if (!modalPrato || salvando) return;
 
     const nomeLimpo = formEdicao.nome.trim();
     const precoNum = parsePreco(formEdicao.preco);
+    const quantidadesValidas =
+      formEdicao.receita.length > 0 &&
+      formEdicao.receita.every((r) => {
+        const q = parseQuantidade(r.quantidade);
+        return !Number.isNaN(q) && q > 0;
+      });
 
-    if (nomeLimpo.length < 3 || Number.isNaN(precoNum) || precoNum <= 0) {
-      setModalPrato(null);
+    if (
+      nomeLimpo.length < 3 ||
+      Number.isNaN(precoNum) ||
+      precoNum <= 0 ||
+      !quantidadesValidas
+    ) {
       setModalFeedback({
         tipo: "erro",
         titulo: "Erro ao atualizar prato.",
-        descricao: "Confira o nome e o valor de venda do prato e tente novamente.",
+        descricao:
+          "Confira o nome, o preço de venda e garanta pelo menos um ingrediente com quantidade válida.",
       });
       return;
     }
 
-    setPratos((lista) =>
-      lista.map((p) =>
-        p.id === modalPrato.prato.id
-          ? {
-              ...p,
-              nome: nomeLimpo,
-              preco: precoNum,
-              imagem: formEdicao.imagem,
-              disponivel: formEdicao.disponivel,
-              receita: formEdicao.receita,
-            }
-          : p
-      )
-    );
-    setModalPrato(null);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Prato atualizado com sucesso!",
-      descricao: `As informações de "${nomeLimpo}" foram atualizadas no cardápio da casa.`,
-    });
+    setSalvando(true);
+    try {
+      await atualizarPrato(modalPrato.prato.id, {
+        nome: nomeLimpo,
+        descricao: formEdicao.descricao,
+        preco: precoNum,
+        receita: formEdicao.receita,
+        imagem: formEdicao.imagem,
+      });
+
+      const listaAtualizada = await listarPratosCardapio();
+      setPratos(listaAtualizada);
+      setModalPrato(null);
+      setModalFeedback({
+        tipo: "sucesso",
+        titulo: "Prato atualizado com sucesso!",
+        descricao: `As informações de "${nomeLimpo}" foram atualizadas no cardápio da casa.`,
+      });
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao atualizar prato.",
+        descricao:
+          err.message || "Não foi possível salvar as alterações deste prato.",
+      });
+    } finally {
+      setSalvando(false);
+    }
   }
 
-  function handleConfirmarExclusao() {
-    if (!modalPrato) return;
+  async function handleConfirmarExclusao() {
+    if (!modalPrato || salvando) return;
     const removido = modalPrato.prato;
-    setPratos((lista) => lista.filter((p) => p.id !== removido.id));
-    setModalPrato(null);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Prato removido do cardápio!",
-      descricao: `"${removido.nome}" foi excluído da lista de pratos disponíveis.`,
-    });
+
+    setSalvando(true);
+    try {
+      await excluirPrato(removido.id);
+      setPratos((lista) => lista.filter((p) => p.id !== removido.id));
+      setModalPrato(null);
+      setModalFeedback({
+        tipo: "sucesso",
+        titulo: "Prato removido do cardápio!",
+        descricao: `"${removido.nome}" foi excluído da lista de pratos disponíveis.`,
+      });
+    } catch (err) {
+      setModalPrato(null);
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao excluir prato.",
+        descricao:
+          err.message || "Não foi possível excluir este prato no momento.",
+      });
+    } finally {
+      setSalvando(false);
+    }
   }
 
   return (
@@ -431,7 +454,7 @@ export default function CardapioPage() {
           className="crd-overlay"
           role="dialog"
           aria-modal="true"
-          onClick={() => setModalPrato(null)}
+          onClick={() => !salvando && setModalPrato(null)}
         >
           <form
             className={`crd-modal crd-modal--${modalPrato.modo}`}
@@ -443,6 +466,7 @@ export default function CardapioPage() {
               type="button"
               className="crd-modal__fechar"
               aria-label="Fechar modal"
+              disabled={salvando}
               onClick={() => setModalPrato(null)}
             >
               ×
@@ -463,7 +487,7 @@ export default function CardapioPage() {
               onChange={handleUploadFoto}
             />
 
-            {/* Foto centralizada com badge de status */}
+            {/* Foto centralizada com badge de status calculado pelo estoque */}
             <div className="crd-modal__foto-box">
               <div className="crd-modal__foto-wrap">
                 <img
@@ -471,32 +495,16 @@ export default function CardapioPage() {
                   alt={formEdicao.nome}
                   className="crd-modal__foto"
                 />
-                {modalPrato.modo === "editar" ? (
-                  <button
-                    type="button"
-                    className={`crd-card__status crd-card__status--clicavel ${
-                      formEdicao.disponivel
-                        ? "crd-card__status--disponivel"
-                        : "crd-card__status--indisponivel"
-                    }`}
-                    onClick={() =>
-                      setFormEdicao((f) => ({ ...f, disponivel: !f.disponivel }))
-                    }
-                    title="Clique para alternar disponibilidade"
-                  >
-                    {formEdicao.disponivel ? "Disponível ▾" : "Indisponível ▾"}
-                  </button>
-                ) : (
-                  <span
-                    className={`crd-card__status ${
-                      formEdicao.disponivel
-                        ? "crd-card__status--disponivel"
-                        : "crd-card__status--indisponivel"
-                    }`}
-                  >
-                    {formEdicao.disponivel ? "Disponível" : "Indisponível"}
-                  </span>
-                )}
+                <span
+                  className={`crd-card__status ${
+                    formEdicao.disponivel
+                      ? "crd-card__status--disponivel"
+                      : "crd-card__status--indisponivel"
+                  }`}
+                  title="Disponibilidade calculada automaticamente pelo saldo dos ingredientes no estoque"
+                >
+                  {formEdicao.disponivel ? "Disponível" : "Indisponível"}
+                </span>
               </div>
             </div>
 
@@ -512,6 +520,7 @@ export default function CardapioPage() {
                       setFormEdicao((f) => ({ ...f, nome: e.target.value }))
                     }
                     readOnly={modalPrato.modo !== "editar"}
+                    disabled={salvando}
                   />
                   {modalPrato.modo === "editar" && <IconeLapis />}
                 </div>
@@ -528,6 +537,7 @@ export default function CardapioPage() {
                       setFormEdicao((f) => ({ ...f, preco: e.target.value }))
                     }
                     readOnly={modalPrato.modo !== "editar"}
+                    disabled={salvando}
                   />
                   {modalPrato.modo === "editar" && <IconeLapis />}
                 </div>
@@ -599,7 +609,7 @@ export default function CardapioPage() {
                         }
                       >
                         <option value="">Selecionar ingrediente...</option>
-                        {INGREDIENTES_ESTOQUE.map((ing) => (
+                        {ingredientesEstoque.map((ing) => (
                           <option key={ing.id} value={ing.id}>
                             {ing.nome} ({ing.unidade})
                           </option>
@@ -650,6 +660,7 @@ export default function CardapioPage() {
                 <button
                   type="button"
                   className="crd-modal__btn crd-modal__btn--roxo"
+                  disabled={salvando}
                   onClick={() => inputFotoRef.current?.click()}
                 >
                   Upload da foto
@@ -657,6 +668,7 @@ export default function CardapioPage() {
                 <button
                   type="button"
                   className="crd-modal__btn crd-modal__btn--vermelho"
+                  disabled={salvando}
                   onClick={() => setModalPrato(null)}
                 >
                   Cancelar
@@ -664,8 +676,9 @@ export default function CardapioPage() {
                 <button
                   type="submit"
                   className="crd-modal__btn crd-modal__btn--verde"
+                  disabled={salvando}
                 >
-                  Salvar
+                  {salvando ? "Salvando..." : "Salvar"}
                 </button>
               </div>
             )}
@@ -675,6 +688,7 @@ export default function CardapioPage() {
                 <button
                   type="button"
                   className="crd-modal__btn crd-modal__btn--verde"
+                  disabled={salvando}
                   onClick={() => setModalPrato(null)}
                 >
                   Cancelar
@@ -682,9 +696,10 @@ export default function CardapioPage() {
                 <button
                   type="button"
                   className="crd-modal__btn crd-modal__btn--vermelho"
+                  disabled={salvando}
                   onClick={handleConfirmarExclusao}
                 >
-                  Excluir
+                  {salvando ? "Excluindo..." : "Excluir"}
                 </button>
               </div>
             )}
@@ -741,7 +756,7 @@ export default function CardapioPage() {
           <div className="topbar__right">
             <span className="topbar__sync">
               <i className="topbar__dot" />
-              Sincronizado agora
+              {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
               <strong>Marina Costa</strong>
@@ -795,60 +810,53 @@ export default function CardapioPage() {
             <section className="crd-lista-secao">
               <h3 className="crd-subtitulo">Pratos cadastrados</h3>
 
-              <div className="crd-cards-grid">
-                {pratosFiltrados.map((prato) => (
-                  <article
-                    key={prato.id}
-                    className="crd-card"
-                    onClick={() => abrirModalPrato("visualizar", prato)}
-                  >
-                    <div className="crd-card__foto-wrap">
-                      <img
-                        src={prato.imagem}
-                        alt={prato.nome}
-                        className="crd-card__foto"
-                      />
-                      <span
-                        className={`crd-card__status ${
-                          prato.disponivel
-                            ? "crd-card__status--disponivel"
-                            : "crd-card__status--indisponivel"
-                        }`}
-                      >
-                        {prato.disponivel ? "Disponível" : "Indisponível"}
-                      </span>
-                    </div>
-
-                    <strong className="crd-card__nome">{prato.nome}</strong>
-
-                    <div
-                      className="crd-card__rodape"
-                      onClick={(e) => e.stopPropagation()}
+              {carregando ? (
+                <p>Carregando pratos do cardápio...</p>
+              ) : pratosFiltrados.length === 0 ? (
+                <p>Nenhum prato cadastrado neste filtro.</p>
+              ) : (
+                <div className="crd-cards-grid">
+                  {pratosFiltrados.map((prato) => (
+                    <article
+                      key={prato.id}
+                      className="crd-card"
+                      onClick={() => abrirModalPrato("visualizar", prato)}
                     >
-                      <span className="crd-card__preco">
-                        {formatarPreco(prato.preco)}
-                      </span>
-                      <div className="crd-card__acoes">
-                        <button
-                          type="button"
-                          className="crd-acao"
-                          onClick={() => abrirModalPrato("editar", prato)}
+                      <div className="crd-card__foto-wrap">
+                        <img
+                          src={prato.imagem}
+                          alt={prato.nome}
+                          className="crd-card__foto"
+                        />
+                        <span
+                          className={`crd-card__status ${
+                            prato.disponivel
+                              ? "crd-card__status--disponivel"
+                              : "crd-card__status--indisponivel"
+                          }`}
                         >
-                          Editar
-                        </button>
-                        <span>/</span>
-                        <button
-                          type="button"
-                          className="crd-acao"
-                          onClick={() => abrirModalPrato("excluir", prato)}
-                        >
-                          Excluir
-                        </button>
+                          {prato.disponivel ? "Disponível" : "Indisponível"}
+                        </span>
                       </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
+
+                      <div className="crd-card__corpo">
+                        <div className="crd-card__topo">
+                          <h4 className="crd-card__nome">{prato.nome}</h4>
+                          <strong className="crd-card__preco">
+                            {formatarPreco(prato.preco)}
+                          </strong>
+                        </div>
+
+                        <p className="crd-card__receita">
+                          {prato.receita
+                            .map((r) => `${r.nome} ${r.quantidade} ${r.unidade}`)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
             </section>
 
             {/* Formulário lateral: Novo prato */}
@@ -860,9 +868,10 @@ export default function CardapioPage() {
                 <input
                   type="text"
                   className="crd-input"
-                  placeholder="Digite o nome"
+                  placeholder="Ex.: risoto de cogumelos"
                   value={nomePrato}
                   onChange={(e) => setNomePrato(e.target.value)}
+                  disabled={salvando}
                 />
               </label>
 
@@ -874,54 +883,54 @@ export default function CardapioPage() {
                   placeholder="R$ 0,00"
                   value={precoPrato}
                   onChange={(e) => setPrecoPrato(e.target.value)}
+                  disabled={salvando}
                 />
-              </label>
-
-              <label className="crd-campo">
-                <span>Ingredientes do estoque</span>
-                <select
-                  className="crd-input"
-                  value={ingredienteSelecionado}
-                  onChange={(e) => handleAdicionarIngrediente(e.target.value)}
-                >
-                  <option value="">Selecionar ingrediente cadastrado</option>
-                  {INGREDIENTES_ESTOQUE.map((ing) => (
-                    <option key={ing.id} value={ing.id}>
-                      {ing.nome} ({ing.unidade})
-                    </option>
-                  ))}
-                </select>
               </label>
 
               <div className="crd-composicao">
                 <span className="crd-composicao__titulo">COMPOSIÇÃO POR PORÇÃO</span>
 
-                {receitaForm.length === 0 ? (
-                  <p className="crd-composicao__vazio">
-                    Nenhum ingrediente adicionado à receita.
-                  </p>
-                ) : (
+                <label className="crd-campo">
+                  <span>Adicionar ingrediente</span>
+                  <select
+                    className="crd-input"
+                    value={ingredienteSelecionado}
+                    onChange={(e) => handleAdicionarIngrediente(e.target.value)}
+                    disabled={salvando}
+                  >
+                    <option value="">Selecionar ingrediente do estoque...</option>
+                    {ingredientesEstoque.map((ing) => (
+                      <option key={ing.id} value={ing.id}>
+                        {ing.nome} ({ing.unidade})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {receitaForm.length > 0 && (
                   <ul className="crd-composicao__lista">
                     {receitaForm.map((item) => (
                       <li key={item.id} className="crd-composicao__item">
                         <span className="crd-composicao__nome">{item.nome}</span>
-                        <div className="crd-composicao__direita">
+                        <div className="crd-composicao__controles">
                           <input
                             type="text"
                             className="crd-composicao__qtd"
                             value={item.quantidade}
-                            aria-label={`Quantidade de ${item.nome}`}
                             onChange={(e) =>
                               handleAtualizarQtdReceita(item.id, e.target.value)
                             }
+                            disabled={salvando}
                           />
                           <span className="crd-composicao__un">{item.unidade}</span>
                           <button
                             type="button"
                             className="crd-composicao__remover"
+                            aria-label={`Remover ${item.nome}`}
                             onClick={() => handleRemoverIngrediente(item.id)}
+                            disabled={salvando}
                           >
-                            Remover
+                            ×
                           </button>
                         </div>
                       </li>
@@ -930,28 +939,11 @@ export default function CardapioPage() {
                 )}
               </div>
 
-              <p className="crd-form__dica">
-                Não encontrou um ingrediente?{" "}
-                <button
-                  type="button"
-                  className="crd-form__link-estoque"
-                  onClick={() => navigate("/estoque")}
-                >
-                  Cadastre-o no estoque
-                </button>{" "}
-                antes de adicioná-lo à receita.
-              </p>
-
-              <button type="submit" className="crd-btn-salvar">
-                Salvar prato
+              <button type="submit" className="crd-btn-salvar" disabled={salvando}>
+                {salvando ? "Salvando..." : "Salvar prato"}
               </button>
             </form>
           </div>
-
-          <p className="crd-rodape-nota">
-            Disponibilidade calculada pelos ingredientes da receita. A equipe não pode
-            selecionar pratos indisponíveis.
-          </p>
         </main>
       </div>
     </div>
