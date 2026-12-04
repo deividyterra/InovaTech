@@ -6,6 +6,7 @@ import PedidosKanbanPage from '../../features/pedidos/PedidosKanbanPage';
 import EstoquePage from '../../features/estoque/EstoquePage';
 import CardapioPage from '../../features/prato/CardapioPage';
 import GarcomPedidosPage from "../../features/atendimento/GarcomPedidosPage";
+import CozinhaTvPage from "../../features/cozinha/CozinhaTvPage";
 
 export function AppRoutes() {
   return (
@@ -20,7 +21,8 @@ export function AppRoutes() {
         <Route path="/estoque" element={<EstoquePage />} />
         <Route path="/cardapio" element={<CardapioPage />} />
         <Route path="/garcom-pedidos" element={<GarcomPedidosPage />} />
-        
+        <Route path="/cozinha-tv" element={<CozinhaTvPage />} />
+
         {/* telas provisórias até criarmos os componentes reais dentro de features/ */}
         <Route path="/dashboard" element={<h1>Dashboard Principal</h1>} />
         

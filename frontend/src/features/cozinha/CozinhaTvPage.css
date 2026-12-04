@@ -1,0 +1,413 @@
+/* ========================
+   CONTAINER FULL HD (1920 x 1080)
+======================== */
+
+.tv-screen {
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--color-background);
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ========================
+   CABEÇALHO SUPERIOR (#263D2B)
+======================== */
+
+.tv-header {
+  height: 152px;
+  flex-shrink: 0;
+  background-color: var(--color-primary);
+  color: var(--color-title-primary);
+  padding: 0 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+}
+
+.tv-header__brand h1 {
+  font-family: var(--font-heading);
+  font-size: 46px;
+  font-weight: var(--font-bold);
+  color: var(--color-title-primary);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.tv-header__brand span {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: var(--font-medium);
+  letter-spacing: 0.14em;
+  color: var(--color-text-primary);
+  opacity: 0.78;
+}
+
+.tv-header__right {
+  display: flex;
+  align-items: flex-end;
+  gap: 56px;
+}
+
+.tv-header__frase {
+  font-family: var(--font-heading);
+  font-size: 36px;
+  font-weight: var(--font-medium);
+  color: var(--color-title-primary);
+  line-height: 1.15;
+  padding-bottom: 4px;
+  animation: tvFadeIn 0.45s ease;
+}
+
+.tv-header__clock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tv-header__clock {
+  font-family: var(--font-heading);
+  font-size: 40px;
+  font-weight: var(--font-semibold);
+  line-height: 1;
+  color: var(--color-title-primary);
+}
+
+.tv-header__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--color-text-primary);
+  opacity: 0.85;
+}
+
+.tv-header__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--color-primary-hover);
+}
+
+@keyframes tvFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ========================
+   ÁREA DO QUADRO KANBAN
+======================== */
+
+.tv-main {
+  flex: 1;
+  min-height: 0;
+  padding: 28px 36px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tv-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px;
+}
+
+/* ========================
+   COLUNAS DO KANBAN
+======================== */
+
+.tv-col {
+  border-radius: 16px;
+  padding: 24px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+}
+
+.tv-col--amarelo {
+  background-color: var(--color-border-yellow);
+}
+
+.tv-col--azul {
+  background-color: var(--color-border-blue);
+}
+
+.tv-col--verde {
+  background-color: var(--color-border-green);
+}
+
+.tv-col__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+
+.tv-col__header h2 {
+  font-family: var(--font-heading);
+  font-size: 25px;
+  font-weight: var(--font-semibold);
+}
+
+.tv-col__count {
+  font-family: var(--font-heading);
+  font-size: 25px;
+  font-weight: var(--font-semibold);
+}
+
+.tv-col--amarelo .tv-col__header h2,
+.tv-col--amarelo .tv-col__count {
+  color: var(--color-text-yellow);
+}
+
+.tv-col--azul .tv-col__header h2,
+.tv-col--azul .tv-col__count {
+  color: var(--color-text-blue);
+}
+
+.tv-col--verde .tv-col__header h2,
+.tv-col--verde .tv-col__count {
+  color: var(--color-text-green);
+}
+
+.tv-col__cards {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+/* ========================
+   CARDS DE PEDIDO (TV)
+======================== */
+
+.tv-card {
+  background-color: var(--color-surface);
+  border-radius: 14px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 4px 14px rgba(23, 27, 22, 0.04);
+  animation: tvFadeIn 0.35s ease;
+}
+
+.tv-card__topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.tv-card__id {
+  font-size: 16px;
+  font-weight: var(--font-medium);
+  color: var(--color-text-muted);
+}
+
+.tv-card__chef-badge {
+  min-width: 176px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background-color: var(--color-primary-hover);
+  color: var(--color-text-primary-hover);
+  font-size: var(--font-size-body-infos);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tv-card__corpo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.tv-card__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tv-card__info h3 {
+  font-family: var(--font-heading);
+  font-size: 27px;
+  font-weight: var(--font-semibold);
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.tv-card__obs {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: var(--font-medium);
+  color: var(--color-text-muted);
+}
+
+.tv-card__mesa {
+  margin-top: 26px;
+  font-size: 19px;
+  font-weight: var(--font-semibold);
+  color: var(--color-text);
+}
+
+.tv-card__metas {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 15px;
+  color: var(--color-text-muted);
+  line-height: 1.3;
+}
+
+.tv-card__foto {
+  display: block;
+  width: 162px;
+  height: 152px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.tv-card__status {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  font-weight: var(--font-semibold);
+}
+
+.tv-card__status--amarelo {
+  background-color: var(--color-border-yellow);
+  color: var(--color-text-yellow);
+}
+
+.tv-card__status--azul {
+  background-color: var(--color-border-blue);
+  color: var(--color-text-blue);
+}
+
+.tv-card__status--verde {
+  background-color: var(--color-border-green);
+  color: var(--color-text-green);
+}
+
+/* ========================
+   RODAPÉ
+======================== */
+
+.tv-footer {
+  flex-shrink: 0;
+  font-size: 15px;
+  color: var(--color-text-muted);
+}
+
+/* ========================
+   ADAPTAÇÃO PARA TELAS MENORES (TESTE EM NOTEBOOK)
+======================== */
+
+@media (max-width: 1600px) {
+  .tv-header {
+    height: 112px;
+    padding: 0 36px;
+  }
+
+  .tv-header__brand h1 {
+    font-size: 34px;
+  }
+
+  .tv-header__frase {
+    font-size: 26px;
+  }
+
+  .tv-header__clock {
+    font-size: 30px;
+  }
+
+  .tv-main {
+    padding: 18px 24px 12px;
+  }
+
+  .tv-col {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .tv-col__header h2,
+  .tv-col__count {
+    font-size: 20px;
+  }
+
+  .tv-col__cards {
+    gap: 14px;
+  }
+
+  .tv-card {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .tv-card__info h3 {
+    font-size: 20px;
+  }
+
+  .tv-card__mesa {
+    margin-top: 14px;
+    font-size: 15px;
+  }
+
+  .tv-card__metas {
+    font-size: 13px;
+  }
+
+  .tv-card__foto {
+    width: 112px;
+    height: 104px;
+  }
+
+  .tv-card__status {
+    height: 36px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .tv-screen {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .tv-board {
+    grid-template-columns: 1fr;
+  }
+}
