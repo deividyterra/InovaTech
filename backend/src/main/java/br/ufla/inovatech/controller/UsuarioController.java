@@ -1,6 +1,7 @@
 package br.ufla.inovatech.controller;
 
 import br.ufla.inovatech.dto.usuario.*;
+import br.ufla.inovatech.service.RecuperacaoSenhaService;
 import br.ufla.inovatech.service.Sanitizer;
 import br.ufla.inovatech.service.TokenService;
 import br.ufla.inovatech.service.UsuarioService;
@@ -17,14 +18,19 @@ public class UsuarioController {
 
     private final TokenService tokenService;
     private final UsuarioService usuarioService;
+    private final RecuperacaoSenhaService recuperacaoSenhaService;
 
-    //recebe os serviços de token e de usuário usados pelas rotas.
-    public UsuarioController(TokenService tokenService, UsuarioService usuarioService) {
+    // recebe os serviços usados pelas rotas.
+    public UsuarioController(
+            TokenService tokenService,
+            UsuarioService usuarioService,
+            RecuperacaoSenhaService recuperacaoSenhaService) {
         this.tokenService = tokenService;
         this.usuarioService = usuarioService;
+        this.recuperacaoSenhaService = recuperacaoSenhaService;
     }
 
-    //cadastra um novo usuário, apenas para administrador.
+    // cadastra um novo usuário, apenas para administrador.
     @PostMapping("/cadastro")
     public ResponseEntity<TokenResponse> cadastrar(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -37,13 +43,42 @@ public class UsuarioController {
         return ResponseEntity.ok(new TokenResponse(token,"Cadastro realizado com sucesso",false));
     }
 
-    //autentica o usuário pelo nome de usuário e senha e devolve o token.
+    // autentica o usuário pelo nome de usuário e senha e devolve o token.
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@RequestBody @Valid LoginRequest request){
         return ResponseEntity.ok(usuarioService.autenticar(request));
     }
 
-    //encerra a sessão do usuário logado.
+    // solicita o envio do código de verificação por e-mail.
+    @PostMapping("/recuperar-senha/solicitar")
+    public ResponseEntity<Void> solicitarCodigoRecuperacao(
+            @RequestBody @Valid SolicitarCodigoRequest request) {
+        recuperacaoSenhaService.solicitarCodigo(request.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    // valida o código de 6 dígitos informado pelo usuário.
+    @PostMapping("/recuperar-senha/validar")
+    public ResponseEntity<Void> validarCodigoRecuperacao(
+            @RequestBody @Valid ValidarCodigoRequest request) {
+        recuperacaoSenhaService.validarCodigo(request.email(), request.codigo());
+        return ResponseEntity.noContent().build();
+    }
+
+    // redefine a senha usando o e-mail e o código validado.
+    @PostMapping("/recuperar-senha/redefinir")
+    public ResponseEntity<Void> redefinirSenhaComCodigo(
+            @RequestBody @Valid RedefinirSenhaCodigoRequest request) {
+        recuperacaoSenhaService.redefinirSenha(
+                request.email(),
+                request.codigo(),
+                request.novaSenha(),
+                request.confirmarSenha()
+        );
+        return ResponseEntity.noContent().build();
+    }
+
+    // encerra a sessão do usuário logado.
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization){
@@ -55,7 +90,7 @@ public class UsuarioController {
         return ResponseEntity.noContent().build();
     }
 
-    //retorna os dados do próprio usuário logado.
+    // retorna os dados do próprio usuário logado.
     @GetMapping("/perfil")
     public ResponseEntity<LerResponse> consultarPerfil(
             @RequestHeader(value = "Authorization", required = false) String authorization){
@@ -69,7 +104,7 @@ public class UsuarioController {
                 : ResponseEntity.notFound().build();
     }
 
-    //exclui um usuário, apenas para administrador.
+    // exclui um usuário, apenas para administrador.
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> excluir(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -83,7 +118,7 @@ public class UsuarioController {
                 : ResponseEntity.notFound().build();
     }
 
-    //consulta os dados de um usuário específico, apenas para administrador.
+    // consulta os dados de um usuário específico, apenas para administrador.
     @GetMapping("/{id}")
     public ResponseEntity<LerResponse> consultarPorId(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -98,7 +133,7 @@ public class UsuarioController {
                 : ResponseEntity.notFound().build();
     }
 
-    //o administrador edita nome, e-mail e cpf do usuário, sem alterar login e perfil (RF-005.3).
+    // o administrador edita nome, e-mail e cpf do usuário, sem alterar login e perfil (RF-005.3).
     @PutMapping("/{id}")
     public ResponseEntity<LerResponse> atualizar(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -111,7 +146,7 @@ public class UsuarioController {
         return ResponseEntity.ok(usuarioService.atualizar(id, request));
     }
 
-    //troca a senha, exigindo a senha atual quando o usuário altera a própria (RF-002).
+    // troca a senha, exigindo a senha atual quando o usuário altera a própria (RF-002).
     @PutMapping("/{id}/senha")
     public ResponseEntity<Void> alterarSenha(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -125,7 +160,7 @@ public class UsuarioController {
         return ResponseEntity.noContent().build();
     }
 
-    //lista todos os usuários cadastrados, apenas para administrador.
+    // lista todos os usuários cadastrados, apenas para administrador.
     @GetMapping
     public ResponseEntity<List<LerResponse>> consultarTodos(
             @RequestHeader(value = "Authorization", required = false) String authorization){

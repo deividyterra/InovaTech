@@ -31,7 +31,7 @@ async function tratarResposta(response) {
   return dados;
 }
 
-// Normaliza o perfil vindo do Java (ex: "ADMIN" -> "admin") para bater com os badges do CSS
+// Normaliza o perfil vindo do Java para bater com os badges do CSS
 function normalizarUsuario(u) {
   return {
     ...u,
@@ -50,6 +50,38 @@ export async function loginUsuario(credenciais) {
     localStorage.setItem("token", data.token);
   }
   return data;
+}
+
+export async function solicitarCodigoRecuperacao(email) {
+  const res = await fetch(`${BASE_URL}/recuperar-senha/solicitar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: email.trim() }),
+  });
+  return tratarResposta(res);
+}
+
+export async function validarCodigoRecuperacao(email, codigo) {
+  const res = await fetch(`${BASE_URL}/recuperar-senha/validar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: email.trim(), codigo }),
+  });
+  return tratarResposta(res);
+}
+
+export async function redefinirSenhaComCodigo({ email, codigo, novaSenha, confirmarSenha }) {
+  const res = await fetch(`${BASE_URL}/recuperar-senha/redefinir`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: email.trim(),
+      codigo,
+      novaSenha,
+      confirmarSenha,
+    }),
+  });
+  return tratarResposta(res);
 }
 
 export async function listarUsuarios() {

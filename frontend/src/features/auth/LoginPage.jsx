@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { loginUsuario } from "../../services/usuario.api";
+import {
+  loginUsuario,
+  solicitarCodigoRecuperacao,
+  validarCodigoRecuperacao,
+  redefinirSenhaComCodigo,
+} from "../../services/usuario.api";
 import "./LoginPage.css";
 import risotoImg from "../../assets/risoto-cogumelos.png";
 
@@ -144,27 +149,58 @@ export default function LoginPage() {
     }
   };
 
-  const handleSubmitEsqueciSenha = (e) => {
+  const handleSubmitEsqueciSenha = async (e) => {
     e.preventDefault();
-    // TODO: conectar quando o endpoint de envio de código OTP for criado no back-end
     setErro("");
-    setCodigo(["", "", "", "", "", ""]);
-    setEtapa("codigo");
+    setCarregando(true);
+
+    try {
+      await solicitarCodigoRecuperacao(emailRecuperacao);
+      setCodigo(["", "", "", "", "", ""]);
+      setEtapa("codigo");
+    } catch (err) {
+      setErro(err.message || "Não foi possível enviar o código. Tente novamente.");
+    } finally {
+      setCarregando(false);
+    }
   };
 
-  const handleSubmitCodigo = (e) => {
+  const handleReenviarCodigo = async () => {
+    setErro("");
+    setCarregando(true);
+
+    try {
+      await solicitarCodigoRecuperacao(emailRecuperacao);
+      setCodigo(["", "", "", "", "", ""]);
+    } catch (err) {
+      setErro(err.message || "Não foi possível reenviar o código.");
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const handleSubmitCodigo = async (e) => {
     e.preventDefault();
     const valorCompleto = codigo.join("");
     if (valorCompleto.length < 6) {
       setErro("Informe os 6 dígitos do código enviado para o seu e-mail.");
       return;
     }
-    // TODO: conectar validação do OTP no back-end
+
     setErro("");
-    setEtapa("nova-senha");
+    setCarregando(true);
+
+    try {
+      await validarCodigoRecuperacao(emailRecuperacao, valorCompleto);
+      setEtapa("nova-senha");
+    } catch (err) {
+      setErro(err.message || "Código inválido ou expirado.");
+    } finally {
+      setCarregando(false);
+    }
   };
 
-  const handleSubmitNovaSenha = (e) => {
+  const handleSubmitNovaSenha = async (e) => {
     e.preventDefault();
     const regexSenhaForte = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,20}$/;
     if (!regexSenhaForte.test(novaSenha)) {
@@ -175,9 +211,23 @@ export default function LoginPage() {
       setErro("As senhas não coincidem. Verifique os dois campos.");
       return;
     }
-    // TODO: conectar redefinição de senha via token/código no back-end
+
     setErro("");
-    setModalSucesso(true);
+    setCarregando(true);
+
+    try {
+      await redefinirSenhaComCodigo({
+        email: emailRecuperacao,
+        codigo: codigo.join(""),
+        novaSenha,
+        confirmarSenha,
+      });
+      setModalSucesso(true);
+    } catch (err) {
+      setErro(err.message || "Não foi possível redefinir a senha.");
+    } finally {
+      setCarregando(false);
+    }
   };
 
   const handleVoltarInicio = () => {
@@ -330,6 +380,7 @@ export default function LoginPage() {
                 Digite seu e-mail registrado para enviarmos um código de
                 verificação para alteração da senha.
               </p>
+              {erro && <p className="login-error-banner">{erro}</p>}
 
               <form onSubmit={handleSubmitEsqueciSenha}>
                 <div className="login-field">
@@ -340,10 +391,14 @@ export default function LoginPage() {
                     <input
                       id="recuperar-email"
                       type="email"
-                      className="login-input"
+                      className={`login-input ${erro ? "login-input--error" : ""}`}
                       placeholder="seu.nome@restaurante.com"
                       value={emailRecuperacao}
-                      onChange={(e) => setEmailRecuperacao(e.target.value)}
+                      onChange={(e) => {
+                        setEmailRecuperacao(e.target.value);
+                        if (erro) setErro("");
+                      }}
+                      disabled={carregando}
                       required
                     />
                     <span className="login-input-icon" aria-hidden="true">
@@ -362,9 +417,13 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                <button type="submit" className="login-submit-btn">
-                  <span>Receber Código</span>
-                  <span aria-hidden="true">→</span>
+                <button
+                  type="submit"
+                  className="login-submit-btn"
+                  disabled={carregando}
+                >
+                  <span>{carregando ? "Enviando..." : "Receber Código"}</span>
+                  {!carregando && <span aria-hidden="true">→</span>}
                 </button>
 
                 <p className="login-redirect-hint">
@@ -402,6 +461,7 @@ export default function LoginPage() {
                         value={digito}
                         onChange={(e) => handleCodigoChange(index, e.target.value)}
                         onKeyDown={(e) => handleCodigoKeyDown(index, e)}
+                        disabled={carregando}
                       />
                     ))}
                   </div>
@@ -411,25 +471,28 @@ export default function LoginPage() {
                       type="button"
                       className="login-forgot-link"
                       onClick={() => irParaEtapa("esqueci-senha")}
+                      disabled={carregando}
                     >
                       Alterar e-mail
                     </button>
                     <button
                       type="button"
                       className="login-forgot-link"
-                      onClick={() => {
-                        setCodigo(["", "", "", "", "", ""]);
-                        setErro("");
-                      }}
+                      onClick={handleReenviarCodigo}
+                      disabled={carregando}
                     >
                       Reenviar código
                     </button>
                   </div>
                 </div>
 
-                <button type="submit" className="login-submit-btn">
-                  <span>Enviar Código</span>
-                  <span aria-hidden="true">→</span>
+                <button
+                  type="submit"
+                  className="login-submit-btn"
+                  disabled={carregando}
+                >
+                  <span>{carregando ? "Validando..." : "Enviar Código"}</span>
+                  {!carregando && <span aria-hidden="true">→</span>}
                 </button>
 
                 <p className="login-redirect-hint">
@@ -465,6 +528,7 @@ export default function LoginPage() {
                         setNovaSenha(e.target.value);
                         if (erro) setErro("");
                       }}
+                      disabled={carregando}
                       required
                     />
                     <button
@@ -493,6 +557,7 @@ export default function LoginPage() {
                         setConfirmarSenha(e.target.value);
                         if (erro) setErro("");
                       }}
+                      disabled={carregando}
                       required
                     />
                     <button
@@ -506,9 +571,13 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                <button type="submit" className="login-submit-btn">
-                  <span>Confirmar alteração de senha</span>
-                  <span aria-hidden="true">→</span>
+                <button
+                  type="submit"
+                  className="login-submit-btn"
+                  disabled={carregando}
+                >
+                  <span>{carregando ? "Salvando..." : "Confirmar alteração de senha"}</span>
+                  {!carregando && <span aria-hidden="true">→</span>}
                 </button>
 
                 <p className="login-redirect-hint">
