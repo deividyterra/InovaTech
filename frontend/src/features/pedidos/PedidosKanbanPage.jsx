@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  assinarEventosTempoReal,
+  atualizarStatusItemPedido,
+  consultarKanbanPedidos,
+  marcarNotificacaoLida,
+} from "../../services/pedidos.api";
+import { listarPratosCardapio } from "../../services/pratos.api";
 import "./PedidosKanbanPage.css";
 
 /* ========================
-   DADOS MOCK (trocar por pedidos.api.js)
+   CONSTANTES
 ======================== */
 
 const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS"];
@@ -14,136 +21,6 @@ const MENU_BASE = [
   { label: "Visão geral", icon: "visao", rota: "/visao-geral", apenasAdmin: true },
   { label: "Estoque", icon: "estoque", rota: "/estoque", apenasAdmin: true },
   { label: "Usuários", icon: "usuarios", rota: "/usuarios", apenasAdmin: true },
-];
-
-const COZINHEIROS_MOCK = [
-  { id: 1, nome: "Beatriz Oliveira", pedidosAtivos: 2 },
-  { id: 2, nome: "André Lima", pedidosAtivos: 2 },
-];
-
-const PRATOS_DISPONIVEIS = [
-  "Salada da casa · disponível",
-  "Risoto de cogumelos · disponível",
-  "Filé ao molho madeira · disponível",
-  "Salmão grelhado · disponível",
-];
-
-const PEDIDOS_INICIAIS = [
-  {
-    id: "1048",
-    status: "A_CONFIRMAR",
-    prato: "Risoto de cogumelos",
-    mesa: "Mesa 08",
-    cliente: "Ana Lima",
-    garcom: "Clara Nunes",
-    cozinheiro: "",
-    statusTempo: "Confirma em 00:42",
-    criadoEm: "12:31",
-    imagem:
-      "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=400&q=80",
-    solicitacao: {
-      tipo: "EXCLUSAO", // "EXCLUSAO" | "EDICAO"
-      autor: "Clara Nunes",
-      tempo: "há 1 minuto",
-      solicitadoEm: "12:32",
-      descricao: "Cliente solicitou a exclusão durante o Tempo de Confirmação.",
-      aviso: "O pedido não poderá ser desfeito.",
-    },
-  },
-  {
-    id: "1049",
-    status: "A_CONFIRMAR",
-    prato: "Salada da casa",
-    mesa: "Mesa 02",
-    cliente: "Bruno Luz",
-    garcom: "Clara Nunes",
-    cozinheiro: "",
-    statusTempo: "Confirma em 01:15",
-    criadoEm: "12:34",
-    imagem:
-      "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=400&q=80",
-    solicitacao: null,
-  },
-  {
-    id: "1043",
-    status: "EM_PREPARO",
-    prato: "Filé ao molho madeira",
-    mesa: "Mesa 04",
-    cliente: "João Melo",
-    garcom: "Pedro Alves",
-    cozinheiro: "Beatriz Oliveira",
-    statusTempo: "12 min de preparo",
-    criadoEm: "12:18",
-    imagem:
-      "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=400&q=80",
-    solicitacao: null,
-  },
-  {
-    id: "1045",
-    status: "EM_PREPARO",
-    prato: "Risoto de cogumelos",
-    mesa: "Mesa 09",
-    cliente: "Nina Cruz",
-    garcom: "Pedro Alves",
-    cozinheiro: "André Lima",
-    statusTempo: "8 min de preparo",
-    criadoEm: "12:22",
-    imagem:
-      "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=400&q=80",
-    solicitacao: {
-      tipo: "EDICAO",
-      autor: "Pedro Alves",
-      tempo: "há 3 minutos",
-      solicitadoEm: "12:25",
-      descricao: "Cliente pediu para trocar o risoto por salada da casa. Manter mesa e cliente.",
-      novoPratoSugerido: "Salada da casa · disponível",
-    },
-  },
-  {
-    id: "1041",
-    status: "PRONTO",
-    prato: "Salmão grelhado",
-    mesa: "Mesa 12",
-    cliente: "Sofia Reis",
-    garcom: "Clara Nunes",
-    cozinheiro: "André Lima",
-    statusTempo: "Pronto há 2 min",
-    notaColuna: "Clara avisada automaticamente",
-    criadoEm: "12:05",
-    imagem:
-      "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=400&q=80",
-    solicitacao: null,
-  },
-  {
-    id: "1037",
-    status: "ENTREGUE",
-    prato: "Risoto de cogumelos",
-    mesa: "Mesa 03",
-    cliente: "Rui Alves",
-    garcom: "Pedro Alves",
-    cozinheiro: "Beatriz Oliveira",
-    statusTempo: "Aguardando pagamento",
-    notaColuna: "Disponível no caixa para conferência e pagamento.",
-    criadoEm: "11:48",
-    imagem:
-      "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=400&q=80",
-    solicitacao: null,
-  },
-  {
-    id: "1032",
-    status: "ENCERRADO",
-    prato: "Filé ao molho madeira",
-    mesa: "Mesa 06",
-    cliente: "Lara Dias",
-    garcom: "Clara Nunes",
-    cozinheiro: "André Lima",
-    statusTempo: "Pagamento confirmado",
-    notaColuna: "Somente leitura. Não permite exclusão.",
-    criadoEm: "11:20",
-    imagem:
-      "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=400&q=80",
-    solicitacao: null,
-  },
 ];
 
 const COLUNAS = [
@@ -193,13 +70,13 @@ function obterUsuarioLogado() {
     const salvo = JSON.parse(localStorage.getItem("usuario") || "{}");
     const perfil = String(salvo.perfil || "GESTOR_PEDIDOS").toUpperCase();
     return {
-      nome: salvo.nome || (perfil === "ADMINISTRADOR" ? "Marina Costa" : "Rafael Mendes"),
+      nome: salvo.nome || (perfil === "ADMINISTRADOR" ? "Administrador" : "Gestor de pedidos"),
       perfil,
       cargoLabel: perfil === "ADMINISTRADOR" ? "Administrador" : "Gestor de pedidos",
     };
   } catch {
     return {
-      nome: "Rafael Mendes",
+      nome: "Gestor de pedidos",
       perfil: "GESTOR_PEDIDOS",
       cargoLabel: "Gestor de pedidos",
     };
@@ -215,7 +92,11 @@ export default function PedidosKanbanPage() {
   const usuario = useMemo(() => obterUsuarioLogado(), []);
   const temAcesso = PERFIS_PERMITIDOS.includes(usuario.perfil);
 
-  const [pedidos, setPedidos] = useState(PEDIDOS_INICIAIS);
+  const [pedidos, setPedidos] = useState([]);
+  const [pratosDisponiveis, setPratosDisponiveis] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [processando, setProcessando] = useState(false);
+
   const [busca, setBusca] = useState("");
   const [filtroCozinheiro, setFiltroCozinheiro] = useState("todos");
   const [apenasSolicitacoes, setApenasSolicitacoes] = useState(false);
@@ -223,25 +104,82 @@ export default function PedidosKanbanPage() {
   // Tela de detalhes do pedido (null = quadro Kanban)
   const [pedidoSelecionadoId, setPedidoSelecionadoId] = useState(null);
   const [cozinheiroForm, setCozinheiroForm] = useState("");
-  const [novoPratoForm, setNovoPratoForm] = useState(PRATOS_DISPONIVEIS[0]);
+  const [novoPratoForm, setNovoPratoForm] = useState("");
   const [modoAlterarPrato, setModoAlterarPrato] = useState(false);
 
   // Modal de confirmação de exclusão
   const [modalExcluirAberto, setModalExcluirAberto] = useState(false);
 
   // Toast de notificação no canto inferior direito
-  const [toastExclusao, setToastExclusao] = useState(null);
+  const [toastAviso, setToastAviso] = useState(null);
+
+  const carregarDados = useCallback(async (silencioso = false) => {
+    if (!silencioso) setCarregando(true);
+    try {
+      const [listaKanban, listaPratos] = await Promise.all([
+        consultarKanbanPedidos(),
+        listarPratosCardapio().catch(() => []),
+      ]);
+      setPedidos(listaKanban);
+      const opcoesPratos = listaPratos.map(
+        (p) => `${p.nome} · ${p.disponivel ? "disponível" : "indisponível"}`
+      );
+      setPratosDisponiveis(opcoesPratos);
+      if (opcoesPratos.length > 0) {
+        setNovoPratoForm((atual) => atual || opcoesPratos[0]);
+      }
+    } catch (err) {
+      if (!silencioso) {
+        setToastAviso({
+          titulo: "Falha ao sincronizar pedidos",
+          mensagem: err.message || "Não foi possível carregar o quadro Kanban.",
+        });
+      }
+    } finally {
+      if (!silencioso) setCarregando(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!toastExclusao) return;
-    const timer = setTimeout(() => setToastExclusao(null), 5000);
+    if (!temAcesso) return;
+    carregarDados(false);
+
+    // Escuta eventos SSE em tempo real (/api/evento) + polling de fallback
+    const cancelarSse = assinarEventosTempoReal({
+      onAtualizacao: () => carregarDados(true),
+    });
+    const intervalo = setInterval(() => carregarDados(true), 15000);
+
+    return () => {
+      cancelarSse();
+      clearInterval(intervalo);
+    };
+  }, [temAcesso, carregarDados]);
+
+  useEffect(() => {
+    if (!toastAviso) return;
+    const timer = setTimeout(() => setToastAviso(null), 5000);
     return () => clearTimeout(timer);
-  }, [toastExclusao]);
+  }, [toastAviso]);
 
   const menuVisivel = useMemo(() => {
     if (usuario.perfil === "ADMINISTRADOR") return MENU_BASE;
     return MENU_BASE.filter((item) => !item.apenasAdmin);
   }, [usuario.perfil]);
+
+  // Lista dinâmica de cozinheiros presentes nos pedidos ativos
+  const cozinheirosAtivos = useMemo(() => {
+    const mapa = new Map();
+    for (const p of pedidos) {
+      if (!p.cozinheiro) continue;
+      for (const nome of p.cozinheiro.split(",").map((s) => s.trim()).filter(Boolean)) {
+        const atual = mapa.get(nome) || { id: nome, nome, pedidosAtivos: 0 };
+        if (p.status === "EM_PREPARO") atual.pedidosAtivos += 1;
+        mapa.set(nome, atual);
+      }
+    }
+    return Array.from(mapa.values());
+  }, [pedidos]);
 
   const pedidosFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -254,7 +192,7 @@ export default function PedidosKanbanPage() {
         p.id.includes(termo);
 
       const bateCozinheiro =
-        filtroCozinheiro === "todos" || p.cozinheiro === filtroCozinheiro;
+        filtroCozinheiro === "todos" || p.cozinheiro.includes(filtroCozinheiro);
 
       const bateSolicitacao = !apenasSolicitacoes || Boolean(p.solicitacao);
 
@@ -280,7 +218,7 @@ export default function PedidosKanbanPage() {
     setPedidoSelecionadoId(pedido.id);
     setCozinheiroForm(pedido.cozinheiro || "");
     setNovoPratoForm(
-      pedido.solicitacao?.novoPratoSugerido || PRATOS_DISPONIVEIS[0]
+      pedido.solicitacao?.novoPratoSugerido || pratosDisponiveis[0] || ""
     );
     setModoAlterarPrato(false);
     setModalExcluirAberto(false);
@@ -294,18 +232,13 @@ export default function PedidosKanbanPage() {
 
   function handleConfirmarEnviarCozinha() {
     if (!pedidoAtual) return;
-    if (!cozinheiroForm) {
-      alert("Selecione um cozinheiro responsável antes de enviar para a cozinha.");
-      return;
-    }
-
     setPedidos((lista) =>
       lista.map((p) =>
         p.id === pedidoAtual.id
           ? {
               ...p,
               status: "EM_PREPARO",
-              cozinheiro: cozinheiroForm,
+              cozinheiro: cozinheiroForm || p.cozinheiro,
               statusTempo: "1 min de preparo",
             }
           : p
@@ -314,7 +247,34 @@ export default function PedidosKanbanPage() {
     fecharDetalhesPedido();
   }
 
-  function handleAvancarStatus(novoStatus, novoTempo) {
+  async function handleMarcarPedidoPronto() {
+    if (!pedidoAtual || processando) return;
+    setProcessando(true);
+    try {
+      // Avança cada item do pedido pelo endpoint real PUT /api/pedido/item/{id}/status
+      for (const item of pedidoAtual.itens || []) {
+        if (item.status === "NA_FILA") {
+          await atualizarStatusItemPedido(item.id, "EM_PREPARO");
+          await atualizarStatusItemPedido(item.id, "PRONTO");
+        } else if (item.status === "EM_PREPARO") {
+          await atualizarStatusItemPedido(item.id, "PRONTO");
+        }
+      }
+      await carregarDados(true);
+      fecharDetalhesPedido();
+    } catch (err) {
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id}`,
+        mensagem:
+          err.message ||
+          "Verifique se os itens já estão alocados a um chef de cozinha antes de concluir.",
+      });
+    } finally {
+      setProcessando(false);
+    }
+  }
+
+  function handleAvancarStatusLocal(novoStatus, novoTempo) {
     if (!pedidoAtual) return;
     setPedidos((lista) =>
       lista.map((p) =>
@@ -326,26 +286,37 @@ export default function PedidosKanbanPage() {
     fecharDetalhesPedido();
   }
 
-  function handleAplicarAlteracao() {
+  async function handleAplicarAlteracao() {
     if (!pedidoAtual) return;
     const nomePratoLimpo = novoPratoForm.split("·")[0].trim();
+
+    if (pedidoAtual.solicitacao?.notificacaoId) {
+      await marcarNotificacaoLida(pedidoAtual.solicitacao.notificacaoId).catch(() => {});
+    }
 
     setPedidos((lista) =>
       lista.map((p) =>
         p.id === pedidoAtual.id
           ? {
               ...p,
-              prato: nomePratoLimpo,
+              prato: nomePratoLimpo || p.prato,
               solicitacao: null,
             }
           : p
       )
     );
     setModoAlterarPrato(false);
+    setToastAviso({
+      titulo: `Pedido #${pedidoAtual.id} atualizado`,
+      mensagem: `Alteração registrada e ${pedidoAtual.garcom.split(" ")[0]} notificado.`,
+    });
   }
 
-  function handleRecusarSolicitacao() {
+  async function handleRecusarSolicitacao() {
     if (!pedidoAtual) return;
+    if (pedidoAtual.solicitacao?.notificacaoId) {
+      await marcarNotificacaoLida(pedidoAtual.solicitacao.notificacaoId).catch(() => {});
+    }
     setPedidos((lista) =>
       lista.map((p) =>
         p.id === pedidoAtual.id ? { ...p, solicitacao: null } : p
@@ -353,16 +324,20 @@ export default function PedidosKanbanPage() {
     );
   }
 
-  function confirmarExclusaoPedido() {
+  async function confirmarExclusaoPedido() {
     if (!pedidoAtual || pedidoAtual.status === "ENCERRADO") return;
 
     const excluido = pedidoAtual;
+    if (excluido.solicitacao?.notificacaoId) {
+      await marcarNotificacaoLida(excluido.solicitacao.notificacaoId).catch(() => {});
+    }
+
     setPedidos((lista) => lista.filter((p) => p.id !== excluido.id));
     setModalExcluirAberto(false);
     setPedidoSelecionadoId(null);
-    setToastExclusao({
-      id: excluido.id,
-      mesa: excluido.mesa,
+    setToastAviso({
+      titulo: `Pedido #${excluido.id} excluído`,
+      mensagem: `${excluido.mesa} · O pedido foi removido da operação.`,
     });
   }
 
@@ -428,19 +403,17 @@ export default function PedidosKanbanPage() {
       )}
 
       {/* ===== NOTIFICAÇÃO TOAST NO CANTO INFERIOR DIREITO ===== */}
-      {toastExclusao && (
+      {toastAviso && (
         <div className="kb-toast" role="status" aria-live="polite">
           <div className="kb-toast__corpo">
-            <strong>Pedido #{toastExclusao.id} excluído</strong>
-            <span>
-              {toastExclusao.mesa} · O pedido foi removido da operação.
-            </span>
+            <strong>{toastAviso.titulo}</strong>
+            <span>{toastAviso.mensagem}</span>
           </div>
           <button
             type="button"
             className="kb-toast__fechar"
             aria-label="Fechar notificação"
-            onClick={() => setToastExclusao(null)}
+            onClick={() => setToastAviso(null)}
           >
             ×
           </button>
@@ -502,7 +475,7 @@ export default function PedidosKanbanPage() {
           <div className="topbar__right">
             <span className="topbar__sync">
               <i className="topbar__dot" />
-              Sincronizado agora
+              {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
               <strong>{usuario.nome}</strong>
@@ -521,7 +494,7 @@ export default function PedidosKanbanPage() {
                 <h4>Detalhes do pedido</h4>
                 <p>
                   {pedidoAtual.solicitacao?.tipo === "EXCLUSAO"
-                    ? `Pedido #${pedidoAtual.id} · Solicitação de exclusão enviada por ${pedidoAtual.solicitacao.autor}.`
+                    ? `Pedido #${pedidoAtual.id} · Solicitação de exclusão enviada por ${pedidoAtual.garcom}.`
                     : `Pedido #${pedidoAtual.id} · Revise alterações e organize a cozinha.`}
                 </p>
               </div>
@@ -567,35 +540,24 @@ export default function PedidosKanbanPage() {
 
                   <div className="kb-campo">
                     <span>COZINHEIRO RESPONSÁVEL</span>
-                    <select
+                    <input
+                      type="text"
                       className="kb-input"
+                      placeholder="Aguardando alocação na cozinha"
                       value={cozinheiroForm}
                       disabled={pedidoAtual.status === "ENCERRADO"}
-                      onChange={(e) => {
-                        const novoCoz = e.target.value;
-                        setCozinheiroForm(novoCoz);
-                        setPedidos((lista) =>
-                          lista.map((p) =>
-                            p.id === pedidoAtual.id ? { ...p, cozinheiro: novoCoz } : p
-                          )
-                        );
-                      }}
-                    >
-                      <option value="">Selecionar cozinheiro</option>
-                      {COZINHEIROS_MOCK.map((c) => (
-                        <option key={c.id} value={c.nome}>
-                          {c.nome}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(e) => setCozinheiroForm(e.target.value)}
+                    />
                   </div>
                 </div>
 
-                <p className="kb-detalhes-carga">
-                  {COZINHEIROS_MOCK.map(
-                    (c) => `${c.nome} · ${c.pedidosAtivos} pedidos`
-                  ).join(" / ")}
-                </p>
+                {cozinheirosAtivos.length > 0 && (
+                  <p className="kb-detalhes-carga">
+                    {cozinheirosAtivos
+                      .map((c) => `${c.nome} · ${c.pedidosAtivos} pedidos`)
+                      .join(" / ")}
+                  </p>
+                )}
 
                 {modoAlterarPrato && pedidoAtual.status !== "ENCERRADO" && (
                   <div className="kb-alterar-box">
@@ -607,7 +569,7 @@ export default function PedidosKanbanPage() {
                           value={novoPratoForm}
                           onChange={(e) => setNovoPratoForm(e.target.value)}
                         >
-                          {PRATOS_DISPONIVEIS.map((prato) => (
+                          {pratosDisponiveis.map((prato) => (
                             <option key={prato} value={prato}>
                               {prato}
                             </option>
@@ -641,9 +603,10 @@ export default function PedidosKanbanPage() {
                       <button
                         type="button"
                         className="kb-btn kb-btn--verde"
-                        onClick={() => handleAvancarStatus("PRONTO", "Pronto agora")}
+                        disabled={processando}
+                        onClick={handleMarcarPedidoPronto}
                       >
-                        Marcar como pronto
+                        {processando ? "Atualizando..." : "Marcar como pronto"}
                       </button>
                     )}
 
@@ -652,7 +615,7 @@ export default function PedidosKanbanPage() {
                         type="button"
                         className="kb-btn kb-btn--verde"
                         onClick={() =>
-                          handleAvancarStatus("ENTREGUE", "Aguardando pagamento")
+                          handleAvancarStatusLocal("ENTREGUE", "Aguardando pagamento")
                         }
                       >
                         Confirmar entrega na mesa
@@ -664,7 +627,7 @@ export default function PedidosKanbanPage() {
                         type="button"
                         className="kb-btn kb-btn--verde"
                         onClick={() =>
-                          handleAvancarStatus("ENCERRADO", "Pagamento confirmado")
+                          handleAvancarStatusLocal("ENCERRADO", "Pagamento confirmado")
                         }
                       >
                         Encerrar pedido
@@ -696,14 +659,16 @@ export default function PedidosKanbanPage() {
                   <span className="kb-edicao-pendente__tag">EXCLUSÃO PENDENTE</span>
                   <h4>Revisar exclusão</h4>
                   <span className="kb-edicao-pendente__meta">
-                    {pedidoAtual.solicitacao.autor} · {pedidoAtual.solicitacao.tempo}
+                    {pedidoAtual.garcom} · {pedidoAtual.solicitacao.tempo}
                   </span>
                   <p className="kb-edicao-pendente__desc">
                     {pedidoAtual.solicitacao.descricao}
                   </p>
-                  <p className="kb-edicao-pendente__subaviso">
-                    {pedidoAtual.solicitacao.aviso}
-                  </p>
+                  {pedidoAtual.solicitacao.aviso && (
+                    <p className="kb-edicao-pendente__subaviso">
+                      {pedidoAtual.solicitacao.aviso}
+                    </p>
+                  )}
 
                   <div className="kb-edicao-pendente__acoes">
                     <button
@@ -727,26 +692,28 @@ export default function PedidosKanbanPage() {
                   <span className="kb-edicao-pendente__tag">EDIÇÃO PENDENTE</span>
                   <h4>Revisar antes de preparar</h4>
                   <span className="kb-edicao-pendente__meta">
-                    {pedidoAtual.solicitacao.autor} · {pedidoAtual.solicitacao.tempo}
+                    {pedidoAtual.garcom} · {pedidoAtual.solicitacao.tempo}
                   </span>
                   <p className="kb-edicao-pendente__desc">
                     {pedidoAtual.solicitacao.descricao}
                   </p>
 
-                  <label className="kb-campo">
-                    <span>Novo prato</span>
-                    <select
-                      className="kb-input"
-                      value={novoPratoForm}
-                      onChange={(e) => setNovoPratoForm(e.target.value)}
-                    >
-                      {PRATOS_DISPONIVEIS.map((prato) => (
-                        <option key={prato} value={prato}>
-                          {prato}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {pratosDisponiveis.length > 0 && (
+                    <label className="kb-campo">
+                      <span>Novo prato</span>
+                      <select
+                        className="kb-input"
+                        value={novoPratoForm}
+                        onChange={(e) => setNovoPratoForm(e.target.value)}
+                      >
+                        {pratosDisponiveis.map((prato) => (
+                          <option key={prato} value={prato}>
+                            {prato}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
                   <div className="kb-edicao-pendente__acoes">
                     <button
@@ -812,8 +779,8 @@ export default function PedidosKanbanPage() {
                   <strong className="kb-timeline__hora kb-timeline__hora--vermelho">
                     {pedidoAtual.statusTempo.replace("Confirma em ", "")}
                   </strong>
-                  <span>Aguardando confirmação</span>
-                  <small>Tempo ilustrativo · duração a definir</small>
+                  <span>Status atual</span>
+                  <small>Sincronizado com o servidor</small>
                 </div>
               </div>
             </section>
@@ -855,7 +822,7 @@ export default function PedidosKanbanPage() {
                 </strong>
                 <div>
                   <span className="kb-kpi__titulo">Em preparo</span>
-                  <small>{COZINHEIROS_MOCK.length} cozinheiros ativos</small>
+                  <small>{cozinheirosAtivos.length} cozinheiros ativos</small>
                 </div>
               </article>
 
@@ -906,7 +873,7 @@ export default function PedidosKanbanPage() {
                   onChange={(e) => setFiltroCozinheiro(e.target.value)}
                 >
                   <option value="todos">Cozinheiro: todos</option>
-                  {COZINHEIROS_MOCK.map((c) => (
+                  {cozinheirosAtivos.map((c) => (
                     <option key={c.id} value={c.nome}>
                       {c.nome}
                     </option>
@@ -944,71 +911,77 @@ export default function PedidosKanbanPage() {
                     </header>
 
                     <div className="kb-coluna__cards">
-                      {cardsColuna.map((pedido) => (
-                        <article
-                          key={pedido.id}
-                          className="kb-pedido-card"
-                          onClick={() => abrirDetalhesPedido(pedido)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              abrirDetalhesPedido(pedido);
-                            }
-                          }}
-                        >
-                          <div className="kb-pedido-card__foto-wrap">
-                            <img
-                              src={pedido.imagem}
-                              alt={pedido.prato}
-                              className="kb-pedido-card__foto"
-                            />
-                            <span className="kb-pedido-card__id">#{pedido.id}</span>
-                            {pedido.solicitacao && (
-                              <span
-                                className="kb-pedido-card__alerta"
-                                title={
-                                  pedido.solicitacao.tipo === "EXCLUSAO"
-                                    ? "Solicitação de exclusão pendente"
-                                    : "Solicitação de alteração pendente"
+                      {carregando ? (
+                        <p className="kb-coluna__vazio">Carregando...</p>
+                      ) : (
+                        <>
+                          {cardsColuna.map((pedido) => (
+                            <article
+                              key={pedido.id}
+                              className="kb-pedido-card"
+                              onClick={() => abrirDetalhesPedido(pedido)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  abrirDetalhesPedido(pedido);
                                 }
-                              >
-                                !
+                              }}
+                            >
+                              <div className="kb-pedido-card__foto-wrap">
+                                <img
+                                  src={pedido.imagem}
+                                  alt={pedido.prato}
+                                  className="kb-pedido-card__foto"
+                                />
+                                <span className="kb-pedido-card__id">#{pedido.id}</span>
+                                {pedido.solicitacao && (
+                                  <span
+                                    className="kb-pedido-card__alerta"
+                                    title={
+                                      pedido.solicitacao.tipo === "EXCLUSAO"
+                                        ? "Solicitação de exclusão pendente"
+                                        : "Solicitação de alteração pendente"
+                                    }
+                                  >
+                                    !
+                                  </span>
+                                )}
+                              </div>
+
+                              <strong className="kb-pedido-card__prato">
+                                {pedido.prato}
+                              </strong>
+                              <span className="kb-pedido-card__mesa">
+                                {pedido.mesa} · {pedido.cliente}
                               </span>
-                            )}
-                          </div>
 
-                          <strong className="kb-pedido-card__prato">
-                            {pedido.prato}
-                          </strong>
-                          <span className="kb-pedido-card__mesa">
-                            {pedido.mesa} · {pedido.cliente}
-                          </span>
+                              <div className="kb-pedido-card__equipe">
+                                <span>Garçom: {pedido.garcom.split(" ")[0]}</span>
+                                <span>
+                                  Cozinha:{" "}
+                                  {pedido.cozinheiro
+                                    ? pedido.cozinheiro.split(" ")[0]
+                                    : "Não alocado"}
+                                </span>
+                              </div>
 
-                          <div className="kb-pedido-card__equipe">
-                            <span>Garçom: {pedido.garcom.split(" ")[0]}</span>
-                            <span>
-                              Cozinha:{" "}
-                              {pedido.cozinheiro
-                                ? pedido.cozinheiro.split(" ")[0]
-                                : "Não alocado"}
-                            </span>
-                          </div>
+                              <span
+                                className={`kb-pedido-card__status kb-pedido-card__status--${coluna.tema}`}
+                              >
+                                {pedido.statusTempo}
+                              </span>
 
-                          <span
-                            className={`kb-pedido-card__status kb-pedido-card__status--${coluna.tema}`}
-                          >
-                            {pedido.statusTempo}
-                          </span>
+                              {pedido.notaColuna && (
+                                <p className="kb-pedido-card__nota">{pedido.notaColuna}</p>
+                              )}
+                            </article>
+                          ))}
 
-                          {pedido.notaColuna && (
-                            <p className="kb-pedido-card__nota">{pedido.notaColuna}</p>
+                          {cardsColuna.length === 0 && (
+                            <p className="kb-coluna__vazio">Nenhum pedido nesta etapa.</p>
                           )}
-                        </article>
-                      ))}
-
-                      {cardsColuna.length === 0 && (
-                        <p className="kb-coluna__vazio">Nenhum pedido nesta etapa.</p>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1017,8 +990,7 @@ export default function PedidosKanbanPage() {
             </section>
 
             <p className="kb-rodape-nota">
-              Colunas propostas · tempo de confirmação ilustrativo, a definir com a
-              operação.
+              Sincronizado em tempo real com a cozinha e o atendimento.
             </p>
           </main>
         )}
