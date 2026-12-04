@@ -18,7 +18,7 @@ CREATE TABLE usuario (
     cpf CHAR(11) NOT NULL UNIQUE,
     email VARCHAR(150) NOT NULL UNIQUE,
     login_usuario VARCHAR(50) NOT NULL UNIQUE,
-    senha VARCHAR(255) NOT NULL,  -- texto puro
+    senha VARCHAR(255) NOT NULL,  -- hash BCrypt
     perfil VARCHAR(20) NOT NULL CHECK (
         perfil IN (
             'ADMINISTRADOR',
@@ -262,7 +262,7 @@ VALUES (
     '00000000000',
     'admin@inovatech.com',
     'admin',
-    '123456789',
+    '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm',
     'ADMINISTRADOR',
     TRUE,
     TRUE

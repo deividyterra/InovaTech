@@ -15,7 +15,9 @@ import java.util.logging.Logger;
 
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class UsuarioAPICasoTeste extends BaseTeste{
 
@@ -162,6 +164,86 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         LOGGER.info("Tenta alterar a senha de um usuário inexistente e aguarda o erro");
         response = alterarSenha(Integer.MAX_VALUE, null, null, "NovaSenha@1", "NovaSenha@1");
         assertEquals(404, response.statusCode(), "Senha alterada para um usuário inexistente");
+    }
+
+    private Response consultarPerfil(String token){
+        RequestSpecification requisicao = given().config(RestAssured.config()
+                .headerConfig(HeaderConfig.headerConfig().overwriteHeadersWithName("Authorization")));
+        if (token != null) {
+            requisicao.header("Authorization", "Bearer " + token);
+        }
+        return requisicao.when().get(caminho + "/perfil")
+                .then().extract().response();
+    }
+
+    @Test
+    public void primeiroAcessoTrocaSenha(){
+        Response response;
+        Usuario usuario;
+        String senhaOriginal;
+        String token;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        usuario = new Usuario(getPayload("cadastro.json"));
+        limpar(usuario);
+        senhaOriginal = usuario.getSenha();
+        response = fillFormAndGet(usuario, caminho + "/cadastro");
+        assertEquals(200, response.statusCode(), "Não foi possível criar a entidade necessária para o teste");
+        token = response.jsonPath().getString("token");
+        buscarId(usuario);
+
+        LOGGER.info("Efetua o login de um usuário comum e valida que a troca de senha não é exigida");
+        response = fillFormAndGet(usuario, caminho + "/login");
+        assertEquals(200, response.statusCode(), "Não foi possível efetuar o login com a entidade criada");
+        assertFalse(response.jsonPath().getBoolean("trocarSenha"), "Troca de senha exigida para um usuário comum");
+
+        LOGGER.info("Marca o usuário para trocar a senha e valida que o login exige a troca");
+        DbUtils.executar("UPDATE public." + usuario.tabela() + " SET trocar_senha = TRUE WHERE "
+                + usuario.colunaId() + " = ?", usuario.getId());
+        response = fillFormAndGet(usuario, caminho + "/login");
+        assertEquals(200, response.statusCode(), "Não foi possível efetuar o login com a entidade criada");
+        assertTrue(response.jsonPath().getBoolean("trocarSenha"), "O login não exigiu a troca de senha");
+
+        LOGGER.info("Consulta o próprio perfil e valida o id retornado");
+        response = consultarPerfil(token);
+        assertEquals(200, response.statusCode(), "Não foi possível consultar o próprio perfil");
+        assertEquals(usuario.getId(), response.jsonPath().getInt("id"), "O perfil retornado não é o do usuário logado");
+
+        LOGGER.info("Troca a senha e valida que o login não exige mais a troca");
+        response = alterarSenha(usuario.getId(), token, senhaOriginal, "NovaSenha@1", "NovaSenha@1");
+        assertEquals(204, response.statusCode(), "Não foi possível alterar a própria senha");
+        usuario.setSenha("NovaSenha@1");
+        response = fillFormAndGet(usuario, caminho + "/login");
+        assertEquals(200, response.statusCode(), "Não foi possível efetuar login com a nova senha");
+        assertFalse(response.jsonPath().getBoolean("trocarSenha"), "A troca de senha continua sendo exigida após a alteração");
+    }
+
+    @Test
+    public void consultarPerfilSemToken(){
+        Response response;
+
+        LOGGER.info("Tenta consultar o perfil sem token e aguarda o erro");
+        response = consultarPerfil("");
+        assertEquals(401, response.statusCode(), "Perfil consultado sem autenticação");
+    }
+
+    @Test
+    public void administradorAlterarPropriaSenhaExigeSenhaAtual(){
+        Response response;
+        Integer idAdministrador;
+
+        LOGGER.info("Consulta o perfil do administrador logado");
+        response = consultarPerfil(null);
+        assertEquals(200, response.statusCode(), "Não foi possível consultar o perfil do administrador");
+        idAdministrador = response.jsonPath().getInt("id");
+
+        LOGGER.info("Tenta alterar a própria senha sem informar a senha atual");
+        response = alterarSenha(idAdministrador, null, null, "NovaSenha@1", "NovaSenha@1");
+        assertEquals(400, response.statusCode(), "Administrador alterou a própria senha sem informar a senha atual");
+
+        LOGGER.info("Tenta alterar a própria senha informando a senha atual incorreta");
+        response = alterarSenha(idAdministrador, null, "Errada@123", "NovaSenha@1", "NovaSenha@1");
+        assertEquals(400, response.statusCode(), "Administrador alterou a própria senha com a senha atual incorreta");
     }
 
     @Test

@@ -6,6 +6,7 @@ import br.ufla.inovatech.dto.usuario.AtualizaRequest;
 import br.ufla.inovatech.dto.usuario.LoginRequest;
 import br.ufla.inovatech.dto.usuario.LerResponse;
 import br.ufla.inovatech.dto.usuario.CadastroRequest;
+import br.ufla.inovatech.dto.usuario.TokenResponse;
 import br.ufla.inovatech.model.Usuario;
 import br.ufla.inovatech.repository.UsuarioRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -39,17 +40,24 @@ public String cadastrar(@RequestBody CadastroRequest request){
         usuario.setSenha(passwordEncoder.encode(request.senha()));
         usuario.setCpf(request.cpf());
         usuario.setPerfil(request.perfil());
+        usuario.setTrocarSenha(false);
         usuarioRepository.save(usuario);
 
         return tokenService.gerarToken(usuario.getEmail(), usuario.getCpf(), usuario.getPerfil());
     }
 
-    public String autenticar(@RequestBody LoginRequest request){
+    public TokenResponse autenticar(@RequestBody LoginRequest request){
         Usuario usuario = usuarioRepository.findByNomeUsuario(request.nomeUsuario());
         if (usuario == null || !passwordEncoder.matches(request.senha(), usuario.getSenha())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário ou senha inválidos");
         }
-        return tokenService.gerarToken(usuario.getEmail(), usuario.getCpf(), usuario.getPerfil());
+        String token = tokenService.gerarToken(usuario.getEmail(), usuario.getCpf(), usuario.getPerfil());
+        return new TokenResponse(token, "Login realizado com sucesso", usuario.isTrocarSenha());
+    }
+
+    public LerResponse consultarLogado(UsuarioTokenDTO solicitante){
+        Usuario usuario = usuarioRepository.findByEmail(solicitante.email());
+        return usuario != null ? paraResponse(usuario) : null;
     }
 
     public Usuario consultarId(Integer id){
@@ -108,13 +116,13 @@ public String cadastrar(@RequestBody CadastroRequest request){
         }
 
         boolean ehAdministrador = "ADMINISTRADOR".equals(solicitante.perfil());
-        if (!ehAdministrador) {
-            if (!usuario.getEmail().equals(solicitante.email())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode alterar a sua própria senha");
-            }
-            if (request.senhaAtual() == null || !passwordEncoder.matches(request.senhaAtual(), usuario.getSenha())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Senha atual incorreta");
-            }
+        boolean ehProprioUsuario = usuario.getEmail().equals(solicitante.email());
+        if (!ehAdministrador && !ehProprioUsuario) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode alterar a sua própria senha");
+        }
+        if (ehProprioUsuario
+                && (request.senhaAtual() == null || !passwordEncoder.matches(request.senhaAtual(), usuario.getSenha()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Senha atual incorreta");
         }
 
         if (!request.novaSenha().equals(request.confirmarSenha())) {
@@ -122,6 +130,9 @@ public String cadastrar(@RequestBody CadastroRequest request){
         }
 
         usuario.setSenha(passwordEncoder.encode(request.novaSenha()));
+        if (ehProprioUsuario) {
+            usuario.setTrocarSenha(false);
+        }
         usuarioRepository.save(usuario);
     }
 

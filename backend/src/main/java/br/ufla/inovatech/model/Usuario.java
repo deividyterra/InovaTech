@@ -21,6 +21,16 @@ public class Usuario {
     @JdbcTypeCode(SqlTypes.CHAR)
     private String cpf;
     private String perfil;
+    @Column(name = "trocar_senha")
+    private boolean trocarSenha;
+
+    public boolean isTrocarSenha() {
+        return trocarSenha;
+    }
+
+    public void setTrocarSenha(boolean trocarSenha) {
+        this.trocarSenha = trocarSenha;
+    }
 
     public String getPerfil() {
         return perfil;

@@ -26,13 +26,25 @@ public class UsuarioController {
     @PostMapping("/cadastro")
     public ResponseEntity<TokenResponse> cadastrar(@RequestBody @Valid CadastroRequest request){
         String token = usuarioService.cadastrar(request);
-        return ResponseEntity.ok(new TokenResponse(token,"Cadastro realizado com sucesso"));
+        return ResponseEntity.ok(new TokenResponse(token,"Cadastro realizado com sucesso",false));
     }
 
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@RequestBody @Valid LoginRequest request){
-        String token = usuarioService.autenticar(request);
-        return ResponseEntity.ok(new TokenResponse(token,"Login realizado com sucesso"));
+        return ResponseEntity.ok(usuarioService.autenticar(request));
+    }
+
+    @GetMapping("/perfil")
+    public ResponseEntity<LerResponse> consultarPerfil(
+            @RequestHeader(value = "Authorization", required = false) String authorization){
+        String token = Sanitizer.token(authorization);
+        if (!tokenService.tokenValido(token)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        LerResponse usuario = usuarioService.consultarLogado(tokenService.extrairUsuario(token));
+        return usuario != null
+                ? ResponseEntity.ok(usuario)
+                : ResponseEntity.notFound().build();
     }
 
     @DeleteMapping("/{id}")
