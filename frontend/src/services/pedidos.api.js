@@ -17,6 +17,21 @@ function getAuthHeaders() {
   };
 }
 
+async function fetchComTimeout(url, options = {}, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err.name === "AbortError") {
+      throw new Error("Tempo esgotado ao conectar com o servidor (porta 8080).");
+    }
+    throw err;
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 async function tratarResposta(response) {
   if (response.status === 204) return null;
 
@@ -157,7 +172,7 @@ function normalizarPedidoKanban(p, solicitacoesMap = {}) {
 
 export async function consultarKanbanPedidos() {
   const [resKanban, notificacoes] = await Promise.all([
-    fetch(`${BASE_PEDIDO}/kanban`, {
+    fetchComTimeout(`${BASE_PEDIDO}/kanban`, {
       method: "GET",
       headers: getAuthHeaders(),
     }),
@@ -166,7 +181,6 @@ export async function consultarKanbanPedidos() {
 
   const colunas = await tratarResposta(resKanban);
 
-  // Mapeia notificações de SOLICITACAO_EDICAO vinculadas a cada idPedido
   const solicitacoesMap = {};
   for (const n of notificacoes) {
     if (n.tipo === "SOLICITACAO_EDICAO" && n.idPedido && !n.lida) {
@@ -197,7 +211,7 @@ export async function consultarKanbanPedidos() {
 }
 
 export async function solicitarEdicaoPedido(idPedido, descricao) {
-  const res = await fetch(`${BASE_PEDIDO}/${idPedido}/solicitacao-edicao`, {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/solicitacao-edicao`, {
     method: "POST",
     headers: getAuthHeaders(),
     body: JSON.stringify({ descricao: descricao.trim() }),
@@ -206,7 +220,7 @@ export async function solicitarEdicaoPedido(idPedido, descricao) {
 }
 
 export async function atualizarStatusItemPedido(idItem, status) {
-  const res = await fetch(`${BASE_PEDIDO}/item/${idItem}/status`, {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/item/${idItem}/status`, {
     method: "PUT",
     headers: getAuthHeaders(),
     body: JSON.stringify({ status }),
@@ -214,11 +228,6 @@ export async function atualizarStatusItemPedido(idItem, status) {
   return tratarResposta(res);
 }
 
-/**
- * Tenta criar pedido no endpoint REST padrão (/api/pedido ou /api/pedido/cadastro).
- * Se o back-end ainda não expôs a rota de criação de pedido, sinaliza `fallbackLocal: true`
- * para a interface registrar na sessão sem travar o fluxo do garçom.
- */
 export async function criarPedidoGarcom({ numeroMesa, nomeComanda, itens }) {
   const payload = {
     numeroMesa: numeroMesa ? Number(numeroMesa) : null,
@@ -230,23 +239,14 @@ export async function criarPedidoGarcom({ numeroMesa, nomeComanda, itens }) {
     })),
   };
 
-  for (const rota of [BASE_PEDIDO, `${BASE_PEDIDO}/cadastro`]) {
-    try {
-      const res = await fetch(rota, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
-      if (res.status === 404 || res.status === 405) continue;
-      const criado = await tratarResposta(res);
-      return { fallbackLocal: false, dados: criado };
-    } catch (err) {
-      if (err.status === 404 || err.status === 405) continue;
-      throw err;
-    }
-  }
+  const res = await fetchComTimeout(BASE_PEDIDO, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
 
-  return { fallbackLocal: true, dados: null };
+  const criado = await tratarResposta(res);
+  return { fallbackLocal: false, dados: criado };
 }
 
 /* ========================
@@ -254,7 +254,7 @@ export async function criarPedidoGarcom({ numeroMesa, nomeComanda, itens }) {
 ======================== */
 
 export async function consultarNotificacoes() {
-  const res = await fetch(BASE_NOTIFICACAO, {
+  const res = await fetchComTimeout(BASE_NOTIFICACAO, {
     method: "GET",
     headers: getAuthHeaders(),
   });
@@ -264,7 +264,7 @@ export async function consultarNotificacoes() {
 
 export async function marcarNotificacaoLida(idNotificacao) {
   if (!idNotificacao) return null;
-  const res = await fetch(`${BASE_NOTIFICACAO}/${idNotificacao}/lida`, {
+  const res = await fetchComTimeout(`${BASE_NOTIFICACAO}/${idNotificacao}/lida`, {
     method: "PUT",
     headers: getAuthHeaders(),
   });
@@ -276,64 +276,5 @@ export async function marcarNotificacaoLida(idNotificacao) {
 ======================== */
 
 export function assinarEventosTempoReal({ onAtualizacao, onNotificacao }) {
-  const controller = new AbortController();
-  const token = getToken();
-  if (!token) return () => {};
-
-  (async () => {
-    try {
-      const res = await fetch(BASE_EVENTO, {
-        method: "GET",
-        headers: {
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${token}`,
-        },
-        signal: controller.signal,
-      });
-
-      if (!res.ok || !res.body) return;
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-
-      while (!controller.signal.aborted) {
-        const { value, done } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const blocos = buffer.split("\n\n");
-        buffer = blocos.pop() || "";
-
-        for (const bloco of blocos) {
-          const linhas = bloco.split("\n");
-          let evento = "message";
-          let dado = "";
-
-          for (const linha of linhas) {
-            if (linha.startsWith("event:")) {
-              evento = linha.slice(6).trim();
-            } else if (linha.startsWith("data:")) {
-              dado += linha.slice(5).trim();
-            }
-          }
-
-          if (evento === "notificacao" && onNotificacao) {
-            try {
-              onNotificacao(JSON.parse(dado));
-            } catch {
-              onNotificacao(dado);
-            }
-          }
-          if (onAtualizacao) {
-            onAtualizacao(evento, dado);
-          }
-        }
-      }
-    } catch {
-      // Conexão encerrada ao desmontar componente ou queda temporária
-    }
-  })();
-
-  return () => controller.abort();
+  return () => {};
 }
