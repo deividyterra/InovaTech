@@ -7,18 +7,21 @@ import {
   consultarKanbanPedidos,
 } from "../../services/pedidos.api";
 import { listarPratosCardapio } from "../../services/pratos.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./VisaoGeralPage.css";
 
 /* ========================
    CONSTANTES
 ======================== */
 
-const MENU = [
+const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS"];
+
+const MENU_BASE = [
   { label: "Pedidos", icon: "pedidos", rota: "/pedidos" },
   { label: "Cardápio", icon: "cardapio", rota: "/cardapio" },
   { label: "Visão geral", icon: "visao", rota: "/visao-geral", ativo: true },
-  { label: "Estoque", icon: "estoque", rota: "/estoque" },
-  { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
+  { label: "Estoque", icon: "estoque", rota: "/estoque", apenasAdmin: true },
+  { label: "Usuários", icon: "usuarios", rota: "/usuarios", apenasAdmin: true },
 ];
 
 /* ========================
@@ -55,18 +58,6 @@ function Icon({ name }) {
   );
 }
 
-function obterUsuarioLogado() {
-  try {
-    const salvo = JSON.parse(localStorage.getItem("usuario") || "{}");
-    return {
-      nome: salvo.nome || "Administrador",
-      cargo: "Administrador",
-    };
-  } catch {
-    return { nome: "Administrador", cargo: "Administrador" };
-  }
-}
-
 function formatarDiaCurto(isoDate) {
   if (!isoDate) return "";
   const [, mes, dia] = String(isoDate).split("-");
@@ -79,7 +70,19 @@ function formatarDiaCurto(isoDate) {
 
 export default function VisaoGeralPage() {
   const navigate = useNavigate();
-  const usuario = useMemo(() => obterUsuarioLogado(), []);
+
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuario = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
 
   const [abaAtiva, setAbaAtiva] = useState("administracao");
   const [carregando, setCarregando] = useState(true);
@@ -87,6 +90,11 @@ export default function VisaoGeralPage() {
   const [pedidosKanban, setPedidosKanban] = useState([]);
   const [ingredientes, setIngredientes] = useState([]);
   const [pratos, setPratos] = useState([]);
+
+  const menuVisivel = useMemo(() => {
+    if (usuario.perfil === "ADMINISTRADOR") return MENU_BASE;
+    return MENU_BASE.filter((item) => !item.apenasAdmin);
+  }, [usuario.perfil]);
 
   const carregarIndicadores = useCallback(async (silencioso = false) => {
     if (!silencioso) setCarregando(true);
@@ -110,6 +118,7 @@ export default function VisaoGeralPage() {
   }, []);
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarIndicadores(false);
 
     const cancelarSse = assinarEventosTempoReal({
@@ -121,7 +130,7 @@ export default function VisaoGeralPage() {
       cancelarSse();
       clearInterval(intervalo);
     };
-  }, [carregarIndicadores]);
+  }, [temAcesso, carregarIndicadores]);
 
   const kpis = useMemo(() => {
     const pedidosEncerrados = Number(estatistica?.totalPedidos ?? 0);
@@ -267,8 +276,7 @@ export default function VisaoGeralPage() {
 
   function handleLogout(e) {
     e.preventDefault();
-    localStorage.removeItem("token");
-    localStorage.removeItem("usuario");
+    encerrarSessaoLocal();
     navigate("/login");
   }
 
@@ -279,9 +287,30 @@ export default function VisaoGeralPage() {
     }
   }
 
+  if (!temAcesso) {
+    return (
+      <div className="vg-layout">
+        <main className="vg-content">
+          <section className="vg-card">
+            <h3>Acesso restrito</h3>
+            <p>
+              Apenas perfis de <strong>Administrador</strong> ou{" "}
+              <strong>Gestor de pedidos</strong> podem acessar a visão geral.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate(sessao?.rotaInicial || "/login")}
+            >
+              Voltar
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="vg-layout">
-      {/* ===== SIDEBAR ===== */}
       <aside className="sidebar">
         <div className="sidebar__top">
           <div className="sidebar__brand">
@@ -296,7 +325,7 @@ export default function VisaoGeralPage() {
           <p className="sidebar__section">OPERAÇÃO</p>
 
           <nav className="sidebar__nav">
-            {MENU.map((item) => (
+            {menuVisivel.map((item) => (
               <a
                 key={item.label}
                 href={item.rota}
@@ -312,14 +341,13 @@ export default function VisaoGeralPage() {
 
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
-          <span>{usuario.cargo}</span>
+          <span>{usuario.cargoLabel}</span>
           <a href="/login" onClick={handleLogout}>
             Sair da conta
           </a>
         </div>
       </aside>
 
-      {/* ===== CONTEÚDO PRINCIPAL ===== */}
       <div className="vg-main">
         <header className="topbar">
           <span className="topbar__breadcrumb">Operação / Visão geral</span>
@@ -331,19 +359,17 @@ export default function VisaoGeralPage() {
             </span>
             <div className="topbar__user">
               <strong>{usuario.nome}</strong>
-              <span>{usuario.cargo}</span>
+              <span>{usuario.cargoLabel}</span>
             </div>
           </div>
         </header>
 
         <main className="vg-content">
-          {/* Banner superior */}
           <section className="vg-banner">
             <h2>Visão geral do serviço</h2>
             <p>Os números essenciais para decidir melhor.</p>
           </section>
 
-          {/* Barra de abas + Badge de acesso */}
           <div className="vg-tabs">
             <div className="vg-tabs__left">
               <button
@@ -365,7 +391,6 @@ export default function VisaoGeralPage() {
             <span className="vg-badge-restrito">ACESSO RESTRITO</span>
           </div>
 
-          {/* 4 Cards de KPIs */}
           <section className="vg-kpis" aria-label="Indicadores principais">
             {kpis.map((kpi) => (
               <article
@@ -379,9 +404,7 @@ export default function VisaoGeralPage() {
             ))}
           </section>
 
-          {/* Seção intermediária: Ritmo do serviço + Atenção ao próximo serviço */}
           <section className="vg-grid-meio">
-            {/* Gráfico de barras */}
             <article className="vg-card vg-ritmo">
               <header className="vg-card__header">
                 <h3>Pedidos encerrados por dia</h3>
@@ -418,7 +441,6 @@ export default function VisaoGeralPage() {
               )}
             </article>
 
-            {/* Card lateral de alertas */}
             <aside className="vg-card vg-atencao">
               <header className="vg-card__header">
                 <h3>Atenção ao próximo serviço</h3>
@@ -441,7 +463,6 @@ export default function VisaoGeralPage() {
             </aside>
           </section>
 
-          {/* Seção inferior: Por setor */}
           <section className="vg-card vg-setores">
             <div className="vg-setores__topo">
               <h3>Por setor</h3>

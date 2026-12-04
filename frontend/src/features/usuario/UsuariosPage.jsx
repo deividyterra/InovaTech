@@ -7,6 +7,7 @@ import {
   excluirUsuario,
   listarUsuarios,
 } from "../../services/usuario.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./UsuariosPage.css";
 
 /* ========================
@@ -120,6 +121,21 @@ const REGEX_SENHA_FORTE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,
 ======================== */
 
 export default function UsuariosPage() {
+  const navigate = useNavigate();
+
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuarioLogado = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && usuarioLogado.perfil === "ADMINISTRADOR";
+
   const [usuarios, setUsuarios] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState("");
@@ -130,11 +146,9 @@ export default function UsuariosPage() {
   const [filtroPerfil, setFiltroPerfil] = useState("todos");
   const [pagina, setPagina] = useState(1);
 
-  const navigate = useNavigate();
-
   function handleLogout(e) {
     e.preventDefault();
-    localStorage.removeItem("token");
+    encerrarSessaoLocal();
     navigate("/login");
   }
 
@@ -168,29 +182,30 @@ export default function UsuariosPage() {
   }
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarUsuarios();
-  }, []);
+  }, [temAcesso]);
 
-const ehAdmin = (u) => {
-  const p = String(u.perfil || "").toUpperCase();
-  return p === "ADMINISTRADOR" || p === "ADMIN";
-};
+  const ehAdmin = (u) => {
+    const p = String(u.perfil || "").toUpperCase();
+    return p === "ADMINISTRADOR" || p === "ADMIN";
+  };
 
-const filtrados = useMemo(() => {
-  const termo = busca.trim().toLowerCase();
-  return usuarios.filter((u) => {
-    const bateAba = abaAtiva === "todos" || ehAdmin(u);
-    const bateBusca =
-      !termo ||
-      u.nome?.toLowerCase().includes(termo) ||
-      u.email?.toLowerCase().includes(termo) ||
-      u.nomeUsuario?.toLowerCase().includes(termo);
-    const batePerfil =
-      filtroPerfil === "todos" ||
-      String(u.perfil || "").toUpperCase() === filtroPerfil;
-    return bateAba && bateBusca && batePerfil;
-  });
-}, [usuarios, abaAtiva, busca, filtroPerfil]);
+  const filtrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return usuarios.filter((u) => {
+      const bateAba = abaAtiva === "todos" || ehAdmin(u);
+      const bateBusca =
+        !termo ||
+        u.nome?.toLowerCase().includes(termo) ||
+        u.email?.toLowerCase().includes(termo) ||
+        u.nomeUsuario?.toLowerCase().includes(termo);
+      const batePerfil =
+        filtroPerfil === "todos" ||
+        String(u.perfil || "").toUpperCase() === filtroPerfil;
+      return bateAba && bateBusca && batePerfil;
+    });
+  }, [usuarios, abaAtiva, busca, filtroPerfil]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const paginaAtual = Math.min(pagina, totalPaginas);
@@ -213,9 +228,9 @@ const filtrados = useMemo(() => {
     }));
   }
 
-function iniciarNovoAdmin() {
-  setForm({ ...FORM_INICIAL, perfil: "ADMINISTRADOR" });
-}
+  function iniciarNovoAdmin() {
+    setForm({ ...FORM_INICIAL, perfil: "ADMINISTRADOR" });
+  }
 
   function abrirModalUsuario(modo, usuario) {
     setFormEdicao({
@@ -226,6 +241,7 @@ function iniciarNovoAdmin() {
     });
     setModalUsuario({ modo, usuario });
   }
+
   async function handleSubmitNovo(e) {
     e.preventDefault();
     if (salvando) return;
@@ -341,6 +357,26 @@ function iniciarNovoAdmin() {
     } finally {
       setSalvando(false);
     }
+  }
+
+  if (!temAcesso) {
+    return (
+      <div className="usuarios-layout">
+        <main className="usuarios-content">
+          <section className="card">
+            <h4>Acesso restrito</h4>
+            <p>Apenas usuários com perfil Administrador podem gerenciar usuários.</p>
+            <button
+              type="button"
+              className="btn-criar"
+              onClick={() => navigate(sessao?.rotaInicial || "/login")}
+            >
+              Voltar
+            </button>
+          </section>
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -612,10 +648,10 @@ function iniciarNovoAdmin() {
 
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
-          <span>Administrador</span>
+          <span>{usuarioLogado.cargoLabel}</span>
           <a href="/login" onClick={handleLogout}>
-              Sair da conta
-            </a>
+            Sair da conta
+          </a>
         </div>
       </aside>
 
@@ -630,8 +666,8 @@ function iniciarNovoAdmin() {
               {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
-              <strong>Marina Costa</strong>
-              <span>Administrador</span>
+              <strong>{usuarioLogado.nome}</strong>
+              <span>{usuarioLogado.cargoLabel}</span>
             </div>
           </div>
         </header>

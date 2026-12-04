@@ -10,18 +10,21 @@ import {
   listarPratosCardapio,
   salvarFotoPratoLocal,
 } from "../../services/pratos.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./CardapioPage.css";
 
 /* ========================
    CONSTANTES
 ======================== */
 
-const MENU = [
+const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS", "CHEF_COZINHA"];
+
+const MENU_BASE = [
   { label: "Pedidos", icon: "pedidos", rota: "/pedidos" },
   { label: "Cardápio", icon: "cardapio", rota: "/cardapio", ativo: true },
-  { label: "Visão geral", icon: "visao", rota: "/visao-geral" },
-  { label: "Estoque", icon: "estoque", rota: "/estoque" },
-  { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
+  { label: "Visão geral", icon: "visao", rota: "/visao-geral", apenasAdmin: true },
+  { label: "Estoque", icon: "estoque", rota: "/estoque", apenasAdmin: true },
+  { label: "Usuários", icon: "usuarios", rota: "/usuarios", apenasAdmin: true },
 ];
 
 /* ========================
@@ -103,6 +106,25 @@ export default function CardapioPage() {
   const navigate = useNavigate();
   const inputFotoRef = useRef(null);
 
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuario = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
+  const podeEditarCardapio = usuario.perfil === "ADMINISTRADOR";
+
+  const menuVisivel = useMemo(() => {
+    if (usuario.perfil === "ADMINISTRADOR") return MENU_BASE;
+    return MENU_BASE.filter((item) => !item.apenasAdmin);
+  }, [usuario.perfil]);
+
   const [pratos, setPratos] = useState([]);
   const [ingredientesEstoque, setIngredientesEstoque] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -137,7 +159,7 @@ export default function CardapioPage() {
     try {
       const [listaPratos, listaIngredientes] = await Promise.all([
         listarPratosCardapio(),
-        listarIngredientes(),
+        listarIngredientes().catch(() => []),
       ]);
       setPratos(listaPratos);
       setIngredientesEstoque(listaIngredientes);
@@ -155,8 +177,9 @@ export default function CardapioPage() {
   }, []);
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarDados();
-  }, [carregarDados]);
+  }, [temAcesso, carregarDados]);
 
   const totalDisponiveis = pratos.filter((p) => p.disponivel).length;
   const totalIndisponiveis = pratos.filter((p) => !p.disponivel).length;
@@ -169,8 +192,7 @@ export default function CardapioPage() {
 
   function handleLogout(e) {
     e.preventDefault();
-    localStorage.removeItem("token");
-    localStorage.removeItem("usuario");
+    encerrarSessaoLocal();
     navigate("/login");
   }
 
@@ -200,7 +222,7 @@ export default function CardapioPage() {
 
   async function handleSalvarNovoPrato(e) {
     e.preventDefault();
-    if (salvando) return;
+    if (!podeEditarCardapio || salvando) return;
 
     const nomeLimpo = nomePrato.trim();
     const precoNum = parsePreco(precoPrato);
@@ -260,6 +282,7 @@ export default function CardapioPage() {
   }
 
   function abrirModalPrato(modo, prato) {
+    const modoEfetivo = !podeEditarCardapio && modo !== "visualizar" ? "visualizar" : modo;
     setFormEdicao({
       nome: prato.nome,
       descricao: prato.descricao || "",
@@ -270,12 +293,12 @@ export default function CardapioPage() {
     });
     setEditandoIngId(null);
     setAdicionandoIngModal(false);
-    setModalPrato({ modo, prato });
+    setModalPrato({ modo: modoEfetivo, prato });
   }
 
   async function handleUploadFoto(e) {
     const arquivo = e.target.files?.[0];
-    if (!arquivo || !modalPrato) return;
+    if (!arquivo || !modalPrato || !podeEditarCardapio) return;
 
     try {
       const dataUrl = await converterArquivoParaDataUrl(arquivo);
@@ -332,7 +355,7 @@ export default function CardapioPage() {
 
   async function handleSalvarEdicao(e) {
     e.preventDefault();
-    if (!modalPrato || salvando) return;
+    if (!modalPrato || !podeEditarCardapio || salvando) return;
 
     const nomeLimpo = formEdicao.nome.trim();
     const precoNum = parsePreco(formEdicao.preco);
@@ -389,7 +412,7 @@ export default function CardapioPage() {
   }
 
   async function handleConfirmarExclusao() {
-    if (!modalPrato || salvando) return;
+    if (!modalPrato || !podeEditarCardapio || salvando) return;
     const removido = modalPrato.prato;
 
     setSalvando(true);
@@ -415,9 +438,31 @@ export default function CardapioPage() {
     }
   }
 
+  if (!temAcesso) {
+    return (
+      <div className="crd-layout">
+        <main className="crd-content">
+          <section className="crd-card">
+            <h4>Acesso restrito</h4>
+            <p>
+              Você não tem permissão para acessar o módulo de{" "}
+              <strong>Cardápio</strong>.
+            </p>
+            <button
+              type="button"
+              className="crd-btn-salvar"
+              onClick={() => navigate(sessao?.rotaInicial || "/login")}
+            >
+              Voltar
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="crd-layout">
-      {/* ===== POP-UP DE FEEDBACK ===== */}
       {modalFeedback && (
         <div
           className="crd-overlay crd-overlay--topo"
@@ -448,7 +493,6 @@ export default function CardapioPage() {
         </div>
       )}
 
-      {/* ===== MODAL CRUD: VISUALIZAR / EDITAR / EXCLUIR PRATO ===== */}
       {modalPrato && (
         <div
           className="crd-overlay"
@@ -478,7 +522,6 @@ export default function CardapioPage() {
               {modalPrato.modo === "excluir" && "Excluir prato"}
             </h3>
 
-            {/* Input oculto para upload de foto */}
             <input
               ref={inputFotoRef}
               type="file"
@@ -487,7 +530,6 @@ export default function CardapioPage() {
               onChange={handleUploadFoto}
             />
 
-            {/* Foto centralizada com badge de status calculado pelo estoque */}
             <div className="crd-modal__foto-box">
               <div className="crd-modal__foto-wrap">
                 <img
@@ -543,7 +585,6 @@ export default function CardapioPage() {
                 </div>
               </label>
 
-              {/* Composição por porção */}
               <div className="crd-modal__composicao">
                 <span className="crd-modal__composicao-titulo">
                   COMPOSIÇÃO POR PORÇÃO
@@ -629,7 +670,7 @@ export default function CardapioPage() {
               </div>
             </div>
 
-            {modalPrato.modo === "visualizar" && (
+            {modalPrato.modo === "visualizar" && podeEditarCardapio && (
               <div className="crd-modal__acoes">
                 <button
                   type="button"
@@ -707,7 +748,6 @@ export default function CardapioPage() {
         </div>
       )}
 
-      {/* ===== SIDEBAR ===== */}
       <aside className="sidebar">
         <div className="sidebar__top">
           <div className="sidebar__brand">
@@ -722,7 +762,7 @@ export default function CardapioPage() {
           <p className="sidebar__section">OPERAÇÃO</p>
 
           <nav className="sidebar__nav">
-            {MENU.map((item) => (
+            {menuVisivel.map((item) => (
               <a
                 key={item.label}
                 href={item.rota}
@@ -741,14 +781,13 @@ export default function CardapioPage() {
 
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
-          <span>Administrador</span>
+          <span>{usuario.cargoLabel}</span>
           <a href="/login" onClick={handleLogout}>
             Sair da conta
           </a>
         </div>
       </aside>
 
-      {/* ===== CONTEÚDO PRINCIPAL ===== */}
       <div className="crd-main">
         <header className="topbar">
           <span className="topbar__breadcrumb">Operação / Cardápio</span>
@@ -759,20 +798,18 @@ export default function CardapioPage() {
               {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
-              <strong>Marina Costa</strong>
-              <span>Administrador</span>
+              <strong>{usuario.nome}</strong>
+              <span>{usuario.cargoLabel}</span>
             </div>
           </div>
         </header>
 
         <main className="crd-content">
-          {/* Banner superior */}
           <section className="crd-banner">
             <h4>Cardápio da casa</h4>
             <p>Pratos e receitas. Edição exclusiva da administração.</p>
           </section>
 
-          {/* Barra de abas + selo Edição Restrita */}
           <div className="crd-filtros">
             <div className="crd-tabs">
               <button
@@ -805,7 +842,6 @@ export default function CardapioPage() {
             <span className="crd-badge-restrita">EDIÇÃO RESTRITA</span>
           </div>
 
-          {/* Grid principal: Cards de pratos à esquerda + Novo prato à direita */}
           <div className="crd-grid">
             <section className="crd-lista-secao">
               <h3 className="crd-subtitulo">Pratos cadastrados</h3>
@@ -859,90 +895,91 @@ export default function CardapioPage() {
               )}
             </section>
 
-            {/* Formulário lateral: Novo prato */}
-            <form className="crd-form" onSubmit={handleSalvarNovoPrato} noValidate>
-              <h3>Novo prato</h3>
-
-              <label className="crd-campo">
-                <span>Nome do prato</span>
-                <input
-                  type="text"
-                  className="crd-input"
-                  placeholder="Ex.: risoto de cogumelos"
-                  value={nomePrato}
-                  onChange={(e) => setNomePrato(e.target.value)}
-                  disabled={salvando}
-                />
-              </label>
-
-              <label className="crd-campo">
-                <span>Preço de venda</span>
-                <input
-                  type="text"
-                  className="crd-input"
-                  placeholder="R$ 0,00"
-                  value={precoPrato}
-                  onChange={(e) => setPrecoPrato(e.target.value)}
-                  disabled={salvando}
-                />
-              </label>
-
-              <div className="crd-composicao">
-                <span className="crd-composicao__titulo">COMPOSIÇÃO POR PORÇÃO</span>
+            {podeEditarCardapio && (
+              <form className="crd-form" onSubmit={handleSalvarNovoPrato} noValidate>
+                <h3>Novo prato</h3>
 
                 <label className="crd-campo">
-                  <span>Adicionar ingrediente</span>
-                  <select
+                  <span>Nome do prato</span>
+                  <input
+                    type="text"
                     className="crd-input"
-                    value={ingredienteSelecionado}
-                    onChange={(e) => handleAdicionarIngrediente(e.target.value)}
+                    placeholder="Ex.: risoto de cogumelos"
+                    value={nomePrato}
+                    onChange={(e) => setNomePrato(e.target.value)}
                     disabled={salvando}
-                  >
-                    <option value="">Selecionar ingrediente do estoque...</option>
-                    {ingredientesEstoque.map((ing) => (
-                      <option key={ing.id} value={ing.id}>
-                        {ing.nome} ({ing.unidade})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
 
-                {receitaForm.length > 0 && (
-                  <ul className="crd-composicao__lista">
-                    {receitaForm.map((item) => (
-                      <li key={item.id} className="crd-composicao__item">
-                        <span className="crd-composicao__nome">{item.nome}</span>
-                        <div className="crd-composicao__controles">
-                          <input
-                            type="text"
-                            className="crd-composicao__qtd"
-                            value={item.quantidade}
-                            onChange={(e) =>
-                              handleAtualizarQtdReceita(item.id, e.target.value)
-                            }
-                            disabled={salvando}
-                          />
-                          <span className="crd-composicao__un">{item.unidade}</span>
-                          <button
-                            type="button"
-                            className="crd-composicao__remover"
-                            aria-label={`Remover ${item.nome}`}
-                            onClick={() => handleRemoverIngrediente(item.id)}
-                            disabled={salvando}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                <label className="crd-campo">
+                  <span>Preço de venda</span>
+                  <input
+                    type="text"
+                    className="crd-input"
+                    placeholder="R$ 0,00"
+                    value={precoPrato}
+                    onChange={(e) => setPrecoPrato(e.target.value)}
+                    disabled={salvando}
+                  />
+                </label>
 
-              <button type="submit" className="crd-btn-salvar" disabled={salvando}>
-                {salvando ? "Salvando..." : "Salvar prato"}
-              </button>
-            </form>
+                <div className="crd-composicao">
+                  <span className="crd-composicao__titulo">COMPOSIÇÃO POR PORÇÃO</span>
+
+                  <label className="crd-campo">
+                    <span>Adicionar ingrediente</span>
+                    <select
+                      className="crd-input"
+                      value={ingredienteSelecionado}
+                      onChange={(e) => handleAdicionarIngrediente(e.target.value)}
+                      disabled={salvando}
+                    >
+                      <option value="">Selecionar ingrediente do estoque...</option>
+                      {ingredientesEstoque.map((ing) => (
+                        <option key={ing.id} value={ing.id}>
+                          {ing.nome} ({ing.unidade})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {receitaForm.length > 0 && (
+                    <ul className="crd-composicao__lista">
+                      {receitaForm.map((item) => (
+                        <li key={item.id} className="crd-composicao__item">
+                          <span className="crd-composicao__nome">{item.nome}</span>
+                          <div className="crd-composicao__controles">
+                            <input
+                              type="text"
+                              className="crd-composicao__qtd"
+                              value={item.quantidade}
+                              onChange={(e) =>
+                                handleAtualizarQtdReceita(item.id, e.target.value)
+                              }
+                              disabled={salvando}
+                            />
+                            <span className="crd-composicao__un">{item.unidade}</span>
+                            <button
+                              type="button"
+                              className="crd-composicao__remover"
+                              aria-label={`Remover ${item.nome}`}
+                              onClick={() => handleRemoverIngrediente(item.id)}
+                              disabled={salvando}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <button type="submit" className="crd-btn-salvar" disabled={salvando}>
+                  {salvando ? "Salvando..." : "Salvar prato"}
+                </button>
+              </form>
+            )}
           </div>
         </main>
       </div>

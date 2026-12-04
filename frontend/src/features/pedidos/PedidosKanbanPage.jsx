@@ -6,6 +6,7 @@ import {
   consultarKanbanPedidos,
   marcarNotificacaoLida,
 } from "../../services/pedidos.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import { listarPratosCardapio } from "../../services/pratos.api";
 import "./PedidosKanbanPage.css";
 
@@ -65,32 +66,25 @@ function Icon({ name }) {
   );
 }
 
-function obterUsuarioLogado() {
-  try {
-    const salvo = JSON.parse(localStorage.getItem("usuario") || "{}");
-    const perfil = String(salvo.perfil || "GESTOR_PEDIDOS").toUpperCase();
-    return {
-      nome: salvo.nome || (perfil === "ADMINISTRADOR" ? "Administrador" : "Gestor de pedidos"),
-      perfil,
-      cargoLabel: perfil === "ADMINISTRADOR" ? "Administrador" : "Gestor de pedidos",
-    };
-  } catch {
-    return {
-      nome: "Gestor de pedidos",
-      perfil: "GESTOR_PEDIDOS",
-      cargoLabel: "Gestor de pedidos",
-    };
-  }
-}
-
 /* ========================
    COMPONENTE PRINCIPAL
 ======================== */
 
 export default function PedidosKanbanPage() {
   const navigate = useNavigate();
-  const usuario = useMemo(() => obterUsuarioLogado(), []);
-  const temAcesso = PERFIS_PERMITIDOS.includes(usuario.perfil);
+
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuario = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
 
   const [pedidos, setPedidos] = useState([]);
   const [pratosDisponiveis, setPratosDisponiveis] = useState([]);
@@ -189,7 +183,7 @@ export default function PedidosKanbanPage() {
         p.mesa.toLowerCase().includes(termo) ||
         p.cliente.toLowerCase().includes(termo) ||
         p.prato.toLowerCase().includes(termo) ||
-        p.id.includes(termo);
+        String(p.id).includes(termo);
 
       const bateCozinheiro =
         filtroCozinheiro === "todos" || p.cozinheiro.includes(filtroCozinheiro);
@@ -209,8 +203,7 @@ export default function PedidosKanbanPage() {
 
   function handleLogout(e) {
     e.preventDefault();
-    localStorage.removeItem("token");
-    localStorage.removeItem("usuario");
+    encerrarSessaoLocal();
     navigate("/login");
   }
 
@@ -251,7 +244,6 @@ export default function PedidosKanbanPage() {
     if (!pedidoAtual || processando) return;
     setProcessando(true);
     try {
-      // Avança cada item do pedido pelo endpoint real PUT /api/pedido/item/{id}/status
       for (const item of pedidoAtual.itens || []) {
         if (item.status === "NA_FILA") {
           await atualizarStatusItemPedido(item.id, "EM_PREPARO");
@@ -508,7 +500,6 @@ export default function PedidosKanbanPage() {
             </section>
 
             <div className="kb-detalhes-grid">
-              {/* Card principal do pedido */}
               <section className="kb-card kb-detalhes-principal">
                 <div className="kb-detalhes-topo">
                   <div>
@@ -653,7 +644,6 @@ export default function PedidosKanbanPage() {
                 )}
               </section>
 
-              {/* Card lateral: Exclusão Pendente OU Edição Pendente */}
               {pedidoAtual.solicitacao?.tipo === "EXCLUSAO" ? (
                 <aside className="kb-card kb-edicao-pendente">
                   <span className="kb-edicao-pendente__tag">EXCLUSÃO PENDENTE</span>
@@ -743,7 +733,6 @@ export default function PedidosKanbanPage() {
               )}
             </div>
 
-            {/* Linha do tempo */}
             <section className="kb-card kb-timeline">
               <h4>Linha do tempo</h4>
               <div className="kb-timeline__grid">

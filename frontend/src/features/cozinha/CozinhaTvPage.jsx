@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   assinarEventosTempoReal,
   consultarKanbanPedidos,
 } from "../../services/pedidos.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./CozinhaTvPage.css";
 
 /* ========================
    CONSTANTES
 ======================== */
+
+const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "CHEF_COZINHA"];
 
 const FRASES_CABECALHO = [
   "Uma boa operação.",
@@ -86,6 +90,21 @@ function adaptarPedidoParaTv(p) {
 ======================== */
 
 export default function CozinhaTvPage() {
+  const navigate = useNavigate();
+
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuario = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
+
   const [pedidos, setPedidos] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [indiceSlide, setIndiceSlide] = useState(0); // alterna a cada 30s (0 <-> 1)
@@ -107,6 +126,7 @@ export default function CozinhaTvPage() {
   }, []);
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarPedidosTv(false);
 
     const cancelarSse = assinarEventosTempoReal({
@@ -118,19 +138,21 @@ export default function CozinhaTvPage() {
       cancelarSse();
       clearInterval(intervaloSync);
     };
-  }, [carregarPedidosTv]);
+  }, [temAcesso, carregarPedidosTv]);
 
   // Rotação automática a cada 30 segundos
   useEffect(() => {
+    if (!temAcesso) return;
     const timerRotacao = setInterval(() => {
       setIndiceSlide((prev) => (prev === 0 ? 1 : 0));
     }, INTERVALO_ROTACAO_MS);
 
     return () => clearInterval(timerRotacao);
-  }, []);
+  }, [temAcesso]);
 
   // Atualização do relógio e contagem regressiva de 1s
   useEffect(() => {
+    if (!temAcesso) return;
     const timerSegundos = setInterval(() => {
       setHoraAtual(formatarHoraAtual());
       setPedidos((lista) =>
@@ -142,7 +164,7 @@ export default function CozinhaTvPage() {
     }, 1000);
 
     return () => clearInterval(timerSegundos);
-  }, []);
+  }, [temAcesso]);
 
   const pedidosConfirmar = useMemo(
     () => pedidos.filter((p) => p.coluna === "confirmar"),
@@ -173,6 +195,34 @@ export default function CozinhaTvPage() {
     () => obterItensVisiveisColuna(pedidosPronto, indiceSlide),
     [pedidosPronto, indiceSlide]
   );
+
+  function handleSair() {
+    encerrarSessaoLocal();
+    navigate("/login");
+  }
+
+  if (!temAcesso) {
+    return (
+      <div className="tv-screen">
+        <main className="tv-main">
+          <section className="tv-col">
+            <header className="tv-col__header">
+              <h2>Acesso restrito</h2>
+            </header>
+            <div className="tv-col__cards">
+              <p>
+                Apenas perfis de <strong>Administrador</strong> ou{" "}
+                <strong>Chef de cozinha</strong> podem visualizar o painel da cozinha.
+              </p>
+              <button type="button" onClick={handleSair}>
+                Voltar ao login
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="tv-screen">

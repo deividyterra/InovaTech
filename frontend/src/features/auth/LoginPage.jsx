@@ -6,6 +6,7 @@ import {
   validarCodigoRecuperacao,
   redefinirSenhaComCodigo,
 } from "../../services/usuario.api";
+import { obterSessaoAtual } from "../../services/sessao";
 import "./LoginPage.css";
 import risotoImg from "../../assets/risoto-cogumelos.png";
 
@@ -32,24 +33,6 @@ function IconEye({ aberto }) {
       <circle cx="12" cy="12" r="3" />
     </svg>
   );
-}
-
-// Extrai o payload do JWT (ex: perfil, sub, email) sem depender de bibliotecas externas
-function extrairDadosToken(token) {
-  try {
-    const base64Url = token.split(".")[1];
-    if (!base64Url) return {};
-    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-        .join("")
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return {};
-  }
 }
 
 export default function LoginPage() {
@@ -130,14 +113,21 @@ export default function LoginPage() {
         senha,
       });
 
-      const payload = data?.token ? extrairDadosToken(data.token) : {};
-      const perfil = String(payload.perfil || "").toUpperCase();
-
-      if (perfil === "ADMINISTRADOR" || perfil === "ADMIN") {
-        navigate("/usuarios");
-      } else {
-        navigate("/dashboard");
+      const sessao = obterSessaoAtual();
+      if (!sessao) {
+        throw new Error("Não foi possível validar a sessão do token.");
       }
+
+      localStorage.setItem(
+        "usuario",
+        JSON.stringify({
+          id: sessao.id,
+          nome: data?.nome || nomeUsuario.trim(),
+          perfil: sessao.perfil,
+        })
+      );
+
+      navigate(sessao.rotaInicial || "/dashboard", { replace: true });
     } catch (err) {
       setErro(
         err.message && !err.message.startsWith("Erro 40")

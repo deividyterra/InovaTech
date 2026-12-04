@@ -6,18 +6,21 @@ import {
   excluirIngrediente,
   listarIngredientes,
 } from "../../services/estoque.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./EstoquePage.css";
 
 /* ========================
    CONSTANTES
 ======================== */
 
-const MENU = [
+const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS", "CHEF_COZINHA"];
+
+const MENU_BASE = [
   { label: "Pedidos", icon: "pedidos", rota: "/pedidos" },
   { label: "Cardápio", icon: "cardapio", rota: "/cardapio" },
-  { label: "Visão geral", icon: "visao", rota: "/visao-geral" },
+  { label: "Visão geral", icon: "visao", rota: "/visao-geral", apenasAdmin: true },
   { label: "Estoque", icon: "estoque", rota: "/estoque", ativo: true },
-  { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
+  { label: "Usuários", icon: "usuarios", rota: "/usuarios", apenasAdmin: true },
 ];
 
 const UNIDADES = [
@@ -121,6 +124,24 @@ function parseNumero(texto) {
 export default function EstoquePage() {
   const navigate = useNavigate();
 
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const usuario = useMemo(
+    () =>
+      sessao || {
+        nome: "",
+        perfil: "",
+        cargoLabel: "",
+        rotaInicial: "/login",
+      },
+    [sessao]
+  );
+  const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
+
+  const menuVisivel = useMemo(() => {
+    if (usuario.perfil === "ADMINISTRADOR") return MENU_BASE;
+    return MENU_BASE.filter((item) => !item.apenasAdmin);
+  }, [usuario.perfil]);
+
   const [ingredientes, setIngredientes] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -163,10 +184,10 @@ export default function EstoquePage() {
   }, []);
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarEstoque();
-  }, [carregarEstoque]);
+  }, [temAcesso, carregarEstoque]);
 
-  // KPIs calculados dinamicamente
   const totalCadastrados = ingredientes.length;
   const totalAbaixoMinimo = ingredientes.filter(
     (i) => calcularStatus(i.saldo, i.minimo).key === "baixo"
@@ -194,8 +215,7 @@ export default function EstoquePage() {
 
   function handleLogout(e) {
     e.preventDefault();
-    localStorage.removeItem("token");
-    localStorage.removeItem("usuario");
+    encerrarSessaoLocal();
     navigate("/login");
   }
 
@@ -366,9 +386,31 @@ export default function EstoquePage() {
     }
   }
 
+  if (!temAcesso) {
+    return (
+      <div className="est-layout">
+        <main className="est-content">
+          <section className="est-card">
+            <h4>Acesso restrito</h4>
+            <p>
+              Você não tem permissão para acessar o módulo de{" "}
+              <strong>Estoque</strong>.
+            </p>
+            <button
+              type="button"
+              className="est-btn-salvar"
+              onClick={() => navigate(sessao?.rotaInicial || "/login")}
+            >
+              Voltar
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="est-layout">
-      {/* ===== POP-UP DE FEEDBACK: ESTOQUE ATUALIZADO / FALHA ===== */}
       {modalFeedback && (
         <div
           className="est-overlay est-overlay--topo"
@@ -399,7 +441,6 @@ export default function EstoquePage() {
         </div>
       )}
 
-      {/* ===== MODAL CRUD: VISUALIZAR / EDITAR / EXCLUIR INGREDIENTE ===== */}
       {modalItem && (
         <div
           className="est-overlay est-overlay--centro"
@@ -601,7 +642,6 @@ export default function EstoquePage() {
         </div>
       )}
 
-      {/* ===== SIDEBAR ===== */}
       <aside className="sidebar">
         <div className="sidebar__top">
           <div className="sidebar__brand">
@@ -616,7 +656,7 @@ export default function EstoquePage() {
           <p className="sidebar__section">OPERAÇÃO</p>
 
           <nav className="sidebar__nav">
-            {MENU.map((item) => (
+            {menuVisivel.map((item) => (
               <a
                 key={item.label}
                 href={item.rota}
@@ -635,14 +675,13 @@ export default function EstoquePage() {
 
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
-          <span>Administrador</span>
+          <span>{usuario.cargoLabel}</span>
           <a href="/login" onClick={handleLogout}>
             Sair da conta
           </a>
         </div>
       </aside>
 
-      {/* ===== CONTEÚDO PRINCIPAL ===== */}
       <div className="est-main">
         <header className="topbar">
           <span className="topbar__breadcrumb">Operação / Estoque</span>
@@ -653,20 +692,18 @@ export default function EstoquePage() {
               {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
-              <strong>Marina Costa</strong>
-              <span>Administrador</span>
+              <strong>{usuario.nome}</strong>
+              <span>{usuario.cargoLabel}</span>
             </div>
           </div>
         </header>
 
         <main className="est-content">
-          {/* Banner superior */}
           <section className="est-banner">
             <h4>Estoque da cozinha</h4>
             <p>Ingredientes e disponibilidade, sempre conectados.</p>
           </section>
 
-          {/* 3 Cards de KPI */}
           <section className="est-kpis" aria-label="Resumo do estoque">
             <article className="est-kpi est-kpi--green">
               <strong className="est-kpi__numero">
@@ -690,9 +727,7 @@ export default function EstoquePage() {
             </article>
           </section>
 
-          {/* Grid principal: Tabela à esquerda + Cadastro à direita */}
           <div className="est-grid">
-            {/* Lista de ingredientes */}
             <section className="est-card est-lista">
               <div className="est-lista__filtros">
                 <input
@@ -824,7 +859,6 @@ export default function EstoquePage() {
               </div>
             </section>
 
-            {/* Formulário lateral: Cadastrar ingrediente */}
             <form className="est-form" onSubmit={handleSalvarNovo} noValidate>
               <h3>Cadastrar ingrediente</h3>
 
@@ -890,7 +924,6 @@ export default function EstoquePage() {
             </form>
           </div>
 
-          {/* Faixa inferior de alerta de itens sem estoque */}
           {esgotados.length > 0 && (
             <div className="est-alerta-rodape">
               <strong>

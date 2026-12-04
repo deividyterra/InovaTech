@@ -9,40 +9,19 @@ import {
   solicitarEdicaoPedido,
 } from "../../services/pedidos.api";
 import { listarPratosCardapio } from "../../services/pratos.api";
+import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import "./GarcomPedidosPage.css";
 
 /* ========================
    CONSTANTES E AUXILIARES
 ======================== */
 
+const PERFIS_PERMITIDOS = ["GARCOM", "ADMINISTRADOR"];
+
 const MESAS = Array.from({ length: 15 }, (_, idx) => {
   const num = String(idx + 1).padStart(2, "0");
   return `Mesa ${num}`;
 });
-
-function obterGarcomLogado() {
-  try {
-    const salvo = JSON.parse(localStorage.getItem("usuario") || "{}");
-    const nome = salvo.nome || "Atendente";
-    return {
-      nome,
-      primeiroNome: nome.split(" ")[0],
-      cargo: "Atendimento",
-      email: salvo.email || salvo.loginUsuario || "atendimento@padrebueno.com.br",
-      turno: "Serviço atual",
-      unidade: "Restaurante e Cantina Padre Bueno",
-    };
-  } catch {
-    return {
-      nome: "Atendente",
-      primeiroNome: "Atendente",
-      cargo: "Atendimento",
-      email: "atendimento@padrebueno.com.br",
-      turno: "Serviço atual",
-      unidade: "Restaurante e Cantina Padre Bueno",
-    };
-  }
-}
 
 function formatarPreco(valor) {
   return Number(valor).toLocaleString("pt-BR", {
@@ -83,7 +62,7 @@ function adaptarPedidoKanbanParaGarcom(p) {
     preco: 0,
     imagem: p.imagem,
     cliente: p.cliente,
-    garcom: p.garcom,
+    garcom: p.garcom || "Atendimento",
     cozinha: p.cozinheiro || "não alocado",
     status: statusGarcom,
     segundosRestantes: restante,
@@ -105,7 +84,23 @@ function adaptarPedidoKanbanParaGarcom(p) {
 
 export default function GarcomPedidosPage() {
   const navigate = useNavigate();
-  const garcomLogado = useMemo(() => obterGarcomLogado(), []);
+
+  const sessao = useMemo(() => obterSessaoAtual(), []);
+  const garcomLogado = useMemo(() => {
+    const nome = sessao?.nome || "";
+    return {
+      nome,
+      primeiroNome: nome.split(" ")[0] || "",
+      perfil: sessao?.perfil || "",
+      cargo: sessao?.cargoLabel || "Atendimento",
+      email: sessao?.email || "atendimento@padrebueno.com.br",
+      turno: "Serviço atual",
+      unidade: "Restaurante e Cantina Padre Bueno",
+    };
+  }, [sessao]);
+
+  const temAcesso =
+    Boolean(sessao) && PERFIS_PERMITIDOS.includes(garcomLogado.perfil);
 
   // Navegação inferior: "pedidos" | "cardapio" | "conta"
   const [abaPrincipal, setAbaPrincipal] = useState("pedidos");
@@ -173,6 +168,7 @@ export default function GarcomPedidosPage() {
   }, []);
 
   useEffect(() => {
+    if (!temAcesso) return;
     carregarDados(false);
 
     const cancelarSse = assinarEventosTempoReal({
@@ -184,10 +180,11 @@ export default function GarcomPedidosPage() {
       cancelarSse();
       clearInterval(intervalo);
     };
-  }, [carregarDados]);
+  }, [temAcesso, carregarDados]);
 
   // Contagem regressiva do Tempo de Confirmação
   useEffect(() => {
+    if (!temAcesso) return;
     const intervalo = setInterval(() => {
       setPedidos((lista) =>
         lista.map((p) => {
@@ -198,14 +195,15 @@ export default function GarcomPedidosPage() {
     }, 1000);
 
     return () => clearInterval(intervalo);
-  }, []);
+  }, [temAcesso]);
 
   const meusPedidos = useMemo(
     () =>
       pedidos.filter(
         (p) =>
           p.garcom.toLowerCase() === garcomLogado.nome.toLowerCase() ||
-          p.garcom.toLowerCase().startsWith(garcomLogado.primeiroNome.toLowerCase())
+          (garcomLogado.primeiroNome &&
+            p.garcom.toLowerCase().startsWith(garcomLogado.primeiroNome.toLowerCase()))
       ),
     [pedidos, garcomLogado]
   );
@@ -321,7 +319,7 @@ export default function GarcomPedidosPage() {
     }
   }
 
-  /* ---- Handlers: Solicitar edição (POST /api/pedido/{id}/solicitacao-edicao) ---- */
+  /* ---- Handlers: Solicitar edição ---- */
 
   function abrirModalEdicao(pedido) {
     setPedidoEdicaoId(pedido.id);
@@ -364,7 +362,7 @@ export default function GarcomPedidosPage() {
     }
   }
 
-  /* ---- Handlers: Solicitar exclusão (POST /api/pedido/{id}/solicitacao-edicao) ---- */
+  /* ---- Handlers: Solicitar exclusão ---- */
 
   function abrirModalExclusao(pedido) {
     setPedidoExclusaoId(pedido.id);
@@ -431,9 +429,33 @@ export default function GarcomPedidosPage() {
   }
 
   function handleLogout() {
-    localStorage.removeItem("token");
-    localStorage.removeItem("usuario");
+    encerrarSessaoLocal();
     navigate("/login");
+  }
+
+  if (!temAcesso) {
+    return (
+      <div className="gar-viewport">
+        <div className="gar-shell">
+          <main className="gar-content">
+            <div className="gar-vazio">
+              <h2>Acesso restrito</h2>
+              <p>
+                Apenas perfis de <strong>Garçom</strong> ou{" "}
+                <strong>Administrador</strong> podem acessar esta área.
+              </p>
+              <button
+                type="button"
+                className="gar-btn gar-btn--primario"
+                onClick={() => navigate(sessao?.rotaInicial || "/login")}
+              >
+                Voltar
+              </button>
+            </div>
+          </main>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -442,9 +464,7 @@ export default function GarcomPedidosPage() {
         {/* ===== CABEÇALHO SUPERIOR ===== */}
         <header className="gar-header">
           <div className="gar-header__status-bar">
-            <span className="gar-header__hora">
-              {horaAtualFormatada()}
-            </span>
+            <span className="gar-header__hora">{horaAtualFormatada()}</span>
             <span className="gar-header__ao-vivo">
               <i className="gar-header__dot" />
               {carregando ? "Sincronizando" : "Ao vivo"}
@@ -476,7 +496,6 @@ export default function GarcomPedidosPage() {
           <main className="gar-content">
             <h2 className="gar-titulo">Seu serviço, em dia.</h2>
 
-            {/* Banner superior dinâmico (Pedido pronto / Entrega registrada) */}
             {bannerTopo && (
               <section className="gar-alerta-pronto">
                 <div className="gar-alerta-pronto__texto">
@@ -504,7 +523,6 @@ export default function GarcomPedidosPage() {
               </section>
             )}
 
-            {/* Abas de filtro */}
             <div className="gar-tabs">
               <button
                 type="button"
@@ -526,7 +544,6 @@ export default function GarcomPedidosPage() {
               </button>
             </div>
 
-            {/* Lista de cards de pedidos */}
             <section className="gar-lista">
               {carregando ? (
                 <div className="gar-vazio">
@@ -591,7 +608,6 @@ export default function GarcomPedidosPage() {
                         Garçom: {pedido.garcom} · Cozinha: {pedido.cozinha}
                       </p>
 
-                      {/* Estado 1: A confirmar com solicitação já enviada */}
                       {pedido.status === "confirmar" && pedido.solicitacao && (
                         <>
                           <div className="gar-faixa-status gar-faixa-status--neutro">
@@ -604,7 +620,6 @@ export default function GarcomPedidosPage() {
                         </>
                       )}
 
-                      {/* Estado 2: A confirmar dentro do prazo (sem solicitação ainda) */}
                       {pedido.status === "confirmar" &&
                         !pedido.solicitacao &&
                         !prazoEncerrado && (
@@ -631,7 +646,6 @@ export default function GarcomPedidosPage() {
                           </>
                         )}
 
-                      {/* Estado 3: Tempo de Confirmação encerrado */}
                       {pedido.status === "confirmar" &&
                         !pedido.solicitacao &&
                         prazoEncerrado && (
@@ -645,7 +659,6 @@ export default function GarcomPedidosPage() {
                           </>
                         )}
 
-                      {/* Estado 4: Pronto para entrega */}
                       {pedido.status === "pronto" && (
                         <button
                           type="button"
@@ -656,7 +669,6 @@ export default function GarcomPedidosPage() {
                         </button>
                       )}
 
-                      {/* Estado 5: Entrega já registrada */}
                       {pedido.status === "entregue" && (
                         <div className="gar-faixa-status gar-faixa-status--neutro">
                           Entregue por {pedido.entreguePor} · {pedido.entregueHora}
@@ -944,26 +956,25 @@ export default function GarcomPedidosPage() {
                   />
                 </label>
 
-                {erroFormNovo && <p className="gar-erro-msg">{erroFormNovo}</p>}
+                {erroFormNovo && <p className="gar-erro">{erroFormNovo}</p>}
 
-                <p className="gar-sheet__solicitante">
-                  Solicitante: {garcomLogado.nome} · registro automático
-                </p>
-
-                <div className="gar-sheet__aviso-box">
-                  O pedido aguardará confirmação do gestor. Nesse período, você pode
-                  solicitar edição ou exclusão.
+                <div className="gar-sheet__acoes">
+                  <button
+                    type="button"
+                    className="gar-btn gar-btn--neutro"
+                    disabled={enviando}
+                    onClick={() => setModalNovoAberto(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="gar-btn gar-btn--primario"
+                    disabled={enviando}
+                  >
+                    {enviando ? "Enviando..." : "Enviar pedido"}
+                  </button>
                 </div>
-
-                <button type="submit" className="gar-sheet__submit" disabled={enviando}>
-                  {enviando
-                    ? "Enviando pedido..."
-                    : `Enviar pedido · ${formatarPreco(pratoAtualModal.preco)}`}
-                </button>
-
-                <p className="gar-sheet__rodape-nota">
-                  Estoque conferido novamente ao enviar.
-                </p>
               </div>
             </form>
           </div>
@@ -996,22 +1007,18 @@ export default function GarcomPedidosPage() {
                   </button>
                 </div>
                 <p>
-                  #{pedidoEmEdicao.id} · {pedidoEmEdicao.mesa} ·{" "}
-                  {pedidoEmEdicao.cliente}
+                  Pedido #{pedidoEmEdicao.id} · {pedidoEmEdicao.mesa} ·{" "}
+                  {pedidoEmEdicao.pratoNome}
                 </p>
               </div>
 
               <div className="gar-sheet__body">
-                <div className="gar-sheet__status-barra">
-                  A confirmar · {formatarTimer(pedidoEmEdicao.segundosRestantes)}
-                </div>
-
                 <label className="gar-campo">
-                  <span>O que deve mudar?</span>
+                  <span>O que deve ser alterado?</span>
                   <textarea
-                    className="gar-textarea"
+                    className="gar-input"
                     rows={3}
-                    placeholder="Cliente pediu para trocar o risoto por salada da casa. Manter mesa e cliente."
+                    placeholder="Ex.: Retirar cebola ou trocar acompanhamento."
                     value={textoEdicao}
                     disabled={enviando}
                     onChange={(e) => {
@@ -1021,16 +1028,12 @@ export default function GarcomPedidosPage() {
                   />
                 </label>
 
-                {erroEdicao && <p className="gar-erro-msg">{erroEdicao}</p>}
+                {erroEdicao && <p className="gar-erro">{erroEdicao}</p>}
 
-                <p className="gar-sheet__rodape-nota">
-                  A edição só será aplicada após a revisão do gestor.
-                </p>
-
-                <div className="gar-sheet__acoes-rodape">
+                <div className="gar-sheet__acoes">
                   <button
                     type="button"
-                    className="gar-btn-outline"
+                    className="gar-btn gar-btn--neutro"
                     disabled={enviando}
                     onClick={() => setPedidoEdicaoId(null)}
                   >
@@ -1038,7 +1041,7 @@ export default function GarcomPedidosPage() {
                   </button>
                   <button
                     type="submit"
-                    className="gar-btn-confirmar gar-btn-confirmar--verde"
+                    className="gar-btn gar-btn--primario"
                     disabled={enviando}
                   >
                     {enviando ? "Enviando..." : "Enviar solicitação"}
@@ -1071,28 +1074,21 @@ export default function GarcomPedidosPage() {
                   </button>
                 </div>
                 <p>
-                  #{pedidoEmExclusao.id} · {pedidoEmExclusao.mesa} ·{" "}
-                  {pedidoEmExclusao.cliente}
+                  Pedido #{pedidoEmExclusao.id} · {pedidoEmExclusao.mesa} ·{" "}
+                  {pedidoEmExclusao.pratoNome}
                 </p>
               </div>
 
               <div className="gar-sheet__body">
-                <div className="gar-sheet__status-barra">
-                  A confirmar · {formatarTimer(pedidoEmExclusao.segundosRestantes)}
-                </div>
+                <p className="gar-card__nota">
+                  A solicitação será enviada ao gestor de pedidos para aprovação
+                  durante o Tempo de Confirmação.
+                </p>
 
-                <div className="gar-sheet__exclusao-info">
-                  <strong>Pedido: {pedidoEmExclusao.pratoNome}</strong>
-                  <p>
-                    O pedido <strong>não</strong> será excluído agora. O gestor
-                    receberá a solicitação e decidirá se deve excluí-lo.
-                  </p>
-                </div>
-
-                <div className="gar-sheet__acoes-rodape">
+                <div className="gar-sheet__acoes">
                   <button
                     type="button"
-                    className="gar-btn-outline"
+                    className="gar-btn gar-btn--neutro"
                     disabled={enviando}
                     onClick={() => setPedidoExclusaoId(null)}
                   >
@@ -1100,11 +1096,11 @@ export default function GarcomPedidosPage() {
                   </button>
                   <button
                     type="button"
-                    className="gar-btn-confirmar gar-btn-confirmar--vermelho"
+                    className="gar-btn gar-btn--perigo"
                     disabled={enviando}
                     onClick={handleEnviarSolicitacaoExclusao}
                   >
-                    {enviando ? "Enviando..." : "Enviar solicitação"}
+                    {enviando ? "Enviando..." : "Confirmar exclusão"}
                   </button>
                 </div>
               </div>
