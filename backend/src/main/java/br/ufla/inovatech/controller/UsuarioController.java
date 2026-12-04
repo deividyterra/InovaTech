@@ -24,7 +24,13 @@ public class UsuarioController {
     }
 
     @PostMapping("/cadastro")
-    public ResponseEntity<TokenResponse> cadastrar(@RequestBody @Valid CadastroRequest request){
+    public ResponseEntity<TokenResponse> cadastrar(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody @Valid CadastroRequest request){
+        HttpStatus status = usuarioService.validarPermissao(Sanitizer.token(authorization));
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
         String token = usuarioService.cadastrar(request);
         return ResponseEntity.ok(new TokenResponse(token,"Cadastro realizado com sucesso",false));
     }
@@ -32,6 +38,17 @@ public class UsuarioController {
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@RequestBody @Valid LoginRequest request){
         return ResponseEntity.ok(usuarioService.autenticar(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @RequestHeader(value = "Authorization", required = false) String authorization){
+        String token = Sanitizer.token(authorization);
+        if (!tokenService.tokenValido(token)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        tokenService.encerrarSessao(token);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/perfil")

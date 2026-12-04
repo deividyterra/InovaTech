@@ -45,8 +45,8 @@ public class PratoAPICasoTeste extends BaseTeste {
 
     @Override
     @AfterEach
-    public void cleanAfter(){
-        super.cleanAfter();
+    public void TearDown(){
+        super.TearDown();
         for(Integer id : ingredientesCriados){
             DbUtils.executar("DELETE FROM public.prato_ingrediente WHERE id_ingrediente = ?", id);
             DbUtils.executar("DELETE FROM public.ingrediente WHERE id_ingrediente = ?", id);

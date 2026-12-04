@@ -3,6 +3,7 @@ package br.ufla.inovatech.model;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "ingrediente")
@@ -17,6 +18,8 @@ public class Ingrediente {
     private String unidadeMedida;
     @Column(name = "quantidade_estoque")
     private BigDecimal quantidadeEstoque;
+    @Column(name = "atualizado_em")
+    private LocalDateTime atualizadoEm;
 
     public Integer getId() {
         return id;
@@ -44,5 +47,13 @@ public class Ingrediente {
 
     public void setQuantidadeEstoque(BigDecimal quantidadeEstoque) {
         this.quantidadeEstoque = quantidadeEstoque;
+    }
+
+    public LocalDateTime getAtualizadoEm() {
+        return atualizadoEm;
+    }
+
+    public void setAtualizadoEm(LocalDateTime atualizadoEm) {
+        this.atualizadoEm = atualizadoEm;
     }
 }

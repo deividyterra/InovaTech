@@ -32,6 +32,7 @@ public abstract class BaseTeste {
         LOGGER.info("\n******************************\nSetup inicial\n******************************");
 
         // URL da API do InovaTech. Para outra porta/host: mvn test -Dapi.url=http://localhost:8091
+        RestAssured.reset();
         RestAssured.baseURI = System.getProperty("api.url", "http://localhost:8080");
         tempResponse = fillFormAuthAndGet(getPayload("login.json"),"/usuario/login");
         assertEquals(200,tempResponse.getStatusCode(),"Usuário não foi logado");
@@ -109,7 +110,7 @@ public abstract class BaseTeste {
     }
 
     @AfterEach
-    public void cleanAfter() {
+    public void TearDown() {
         LOGGER.info("Executando a limpeza das entidades utilizadas no teste");
 
         for (EntidadeTestes e : cleanEntity) {

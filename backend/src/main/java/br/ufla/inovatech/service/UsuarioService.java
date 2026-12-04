@@ -43,7 +43,7 @@ public String cadastrar(@RequestBody CadastroRequest request){
         usuario.setTrocarSenha(false);
         usuarioRepository.save(usuario);
 
-        return tokenService.gerarToken(usuario.getEmail(), usuario.getCpf(), usuario.getPerfil());
+        return tokenService.gerarToken(usuario.getId(), usuario.getPerfil());
     }
 
     public TokenResponse autenticar(@RequestBody LoginRequest request){
@@ -51,12 +51,12 @@ public String cadastrar(@RequestBody CadastroRequest request){
         if (usuario == null || !passwordEncoder.matches(request.senha(), usuario.getSenha())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário ou senha inválidos");
         }
-        String token = tokenService.gerarToken(usuario.getEmail(), usuario.getCpf(), usuario.getPerfil());
+        String token = tokenService.gerarToken(usuario.getId(), usuario.getPerfil());
         return new TokenResponse(token, "Login realizado com sucesso", usuario.isTrocarSenha());
     }
 
     public LerResponse consultarLogado(UsuarioTokenDTO solicitante){
-        Usuario usuario = usuarioRepository.findByEmail(solicitante.email());
+        Usuario usuario = consultarId(solicitante.id());
         return usuario != null ? paraResponse(usuario) : null;
     }
 
@@ -116,7 +116,7 @@ public String cadastrar(@RequestBody CadastroRequest request){
         }
 
         boolean ehAdministrador = "ADMINISTRADOR".equals(solicitante.perfil());
-        boolean ehProprioUsuario = usuario.getEmail().equals(solicitante.email());
+        boolean ehProprioUsuario = usuario.getId().equals(solicitante.id());
         if (!ehAdministrador && !ehProprioUsuario) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode alterar a sua própria senha");
         }
