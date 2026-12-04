@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./UsuariosPage.css";
 
 /* ========================
@@ -34,11 +35,11 @@ const FORM_INICIAL = {
 };
 
 const MENU = [
-  { label: "Pedidos", icon: "pedidos" },
-  { label: "Cardápio", icon: "cardapio" },
-  { label: "Visão geral", icon: "visao" },
-  { label: "Estoque", icon: "estoque" },
-  { label: "Usuários", icon: "usuarios", ativo: true },
+  { label: "Pedidos", icon: "pedidos", rota: "/pedidos" },
+  { label: "Cardápio", icon: "cardapio", rota: "/cardapio" },
+  { label: "Visão geral", icon: "visao", rota: "/visao-geral" },
+  { label: "Estoque", icon: "estoque", rota: "/estoque" },
+  { label: "Usuários", icon: "usuarios", rota: "/usuarios", ativo: true },
 ];
 
 /* ========================
@@ -113,6 +114,14 @@ export default function UsuariosPage() {
   const [busca, setBusca] = useState("");
   const [filtroPerfil, setFiltroPerfil] = useState("todos");
   const [pagina, setPagina] = useState(1);
+
+  const navigate = useNavigate();
+
+  function handleLogout(e) {
+    e.preventDefault();
+    localStorage.removeItem("token");
+    navigate("/login");
+  }
 
   // Formulário lateral (Novo usuário)
   const [form, setForm] = useState(FORM_INICIAL);
@@ -499,7 +508,11 @@ export default function UsuariosPage() {
             {MENU.map((item) => (
               <a
                 key={item.label}
-                href="#"
+                href={item.rota}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(item.rota);
+                }}
                 className={`sidebar__link ${item.ativo ? "sidebar__link--active" : ""}`}
               >
                 <Icon name={item.icon} />
@@ -512,7 +525,9 @@ export default function UsuariosPage() {
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
           <span>Administrador</span>
-          <a href="#">Sair da conta</a>
+          <a href="/login" onClick={handleLogout}>
+              Sair da conta
+            </a>
         </div>
       </aside>
 
