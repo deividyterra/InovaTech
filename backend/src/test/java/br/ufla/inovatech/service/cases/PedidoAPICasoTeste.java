@@ -14,6 +14,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ public class PedidoAPICasoTeste extends BaseTeste {
     private static final Logger LOGGER = Logger.getLogger(PedidoAPICasoTeste.class.getName());
     private static final String caminho = "/pedido";
     private static final String nomePrato = "Prato Teste Pedido";
+    private static final String nomeOutroPrato = "Prato Teste Estatistica";
     private static final String[][] usuarios = {
             {"GARCOM", "12345678062", "garcom"},
             {"GARCOM", "23456789173", "outrogarcom"},
@@ -86,6 +89,9 @@ public class PedidoAPICasoTeste extends BaseTeste {
         String filtro = "(SELECT id_usuario FROM public.usuario WHERE cpf = ? OR login_usuario = ? OR email = ?)";
         String login = "teste" + apelido;
         String email = apelido + "@pedido.inovatech.com";
+        DbUtils.executar("DELETE FROM public.pagamento WHERE id_caixa IN " + filtro
+                + " OR id_pedido IN (SELECT id_pedido FROM public.pedido WHERE id_garcom IN " + filtro + ")",
+                cpf, login, email, cpf, login, email);
         DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + filtro, cpf, login, email);
         DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + filtro, cpf, login, email);
         DbUtils.executar("DELETE FROM public.usuario WHERE cpf = ? OR login_usuario = ? OR email = ?", cpf, login, email);
@@ -110,6 +116,7 @@ public class PedidoAPICasoTeste extends BaseTeste {
             clienteEventos = null;
         }
         for(Integer id : pedidosCriados){
+            DbUtils.executar("DELETE FROM public.pagamento WHERE id_pedido = ?", id);
             DbUtils.executar("DELETE FROM public.pedido WHERE id_pedido = ?", id);
         }
         for(String[] u : usuarios){
@@ -118,6 +125,7 @@ public class PedidoAPICasoTeste extends BaseTeste {
         if (idPrato != null) {
             DbUtils.executar("DELETE FROM public.prato WHERE id_prato = ?", idPrato);
         }
+        DbUtils.executar("DELETE FROM public.prato WHERE nome = ?", nomeOutroPrato);
         pedidosCriados.clear();
         tokens.clear();
         ids.clear();
@@ -145,6 +153,36 @@ public class PedidoAPICasoTeste extends BaseTeste {
                 idPedido, idPrato, quantidade, new BigDecimal(valor), idChef, status);
         assertNotNull(id, "Não foi possível criar o item do pedido necessário para o teste");
         return ((Number) id).intValue();
+    }
+
+    //cria direto no banco um pedido na data informada, entregue depois dos minutos de espera.
+    private Integer criarPedidoNaData(Integer idGarcom, Integer mesa, String status, LocalDateTime criadoEm, int minutosEspera){
+        LocalDateTime entregueEm = criadoEm.plusMinutes(minutosEspera);
+        LocalDateTime encerradoEm = "ENCERRADO".equals(status) ? entregueEm : null;
+        Object id = DbUtils.buscarValor("INSERT INTO public.pedido (id_garcom, numero_mesa, status, criado_em, confirmado_em,"
+                + " entregue_em, encerrado_em) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id_pedido",
+                idGarcom, mesa, status, criadoEm, criadoEm, entregueEm, encerradoEm);
+        assertNotNull(id, "Não foi possível criar o pedido necessário para o teste");
+        pedidosCriados.add(((Number) id).intValue());
+        return ((Number) id).intValue();
+    }
+
+    //cria direto no banco um item pronto do prato informado.
+    private Integer criarItemDoPrato(Integer idPedido, Integer prato, int quantidade, String valor){
+        Object id = DbUtils.buscarValor("INSERT INTO public.item_pedido (id_pedido, id_prato, quantidade, valor_pedido, status)"
+                + " VALUES (?, ?, ?, ?, 'PRONTO') RETURNING id_item", idPedido, prato, quantidade, new BigDecimal(valor));
+        assertNotNull(id, "Não foi possível criar o item do pedido necessário para o teste");
+        return ((Number) id).intValue();
+    }
+
+    //envia a confirmação de pagamento do pedido usando o token informado.
+    private Response registrarPagamento(String token, Integer idPedido){
+        return como(token).when().post(caminho + "/" + idPedido + "/pagamento").then().extract().response();
+    }
+
+    //conta os pagamentos registrados para o pedido informado.
+    private int contarPagamentos(Integer idPedido){
+        return ((Number) DbUtils.buscarValor("SELECT COUNT(*) FROM public.pagamento WHERE id_pedido = ?", idPedido)).intValue();
     }
 
     //busca direto no banco um valor do pedido informado.
@@ -540,6 +578,166 @@ public class PedidoAPICasoTeste extends BaseTeste {
 
         LOGGER.info("Valida que o pedido ainda dentro do Tempo de Confirmação continua aguardando");
         assertEquals("AGUARDANDO_CONFIRMACAO",valorDoPedido("status",recente),"Pedido seguiu para a cozinha antes do tempo");
+    }
+
+    //testa o caixa confirmando o pagamento de um pedido entregue, que passa a ficar encerrado.
+    @Test
+    public void registrarPagamento(){
+        Response response;
+        Integer pedido;
+        Object caixa;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        prepararEntidades();
+        pedido = criarPedido(id(0),7,"ENTREGUE",30);
+        criarItem(pedido,2,"79.80",id(2),"PRONTO");
+        criarItem(pedido,1,"25.00",id(2),"PRONTO");
+
+        LOGGER.info("Caixa confirma o pagamento e aguarda o sucesso");
+        response = registrarPagamento(token(5),pedido);
+        assertEquals(201,response.statusCode(),"Caixa não conseguiu registrar o pagamento");
+        assertEquals("ENCERRADO",response.jsonPath().getString("statusPedido"),"Pedido não foi encerrado após o pagamento");
+        assertEquals(0,new BigDecimal("104.80").compareTo(new BigDecimal(response.jsonPath().getString("valor"))),
+                "Valor do pagamento diferente do valor total do pedido");
+
+        LOGGER.info("Valida no banco o pagamento com data, hora e caixa responsável e o pedido encerrado");
+        caixa = DbUtils.buscarValor("SELECT id_caixa FROM public.pagamento WHERE id_pedido = ? AND pago_em IS NOT NULL", pedido);
+        assertNotNull(caixa,"Pagamento não foi gravado com a data e a hora");
+        assertEquals(id(5),((Number) caixa).intValue(),"Pagamento não registrou o caixa responsável");
+        assertEquals("ENCERRADO",valorDoPedido("status",pedido),"Pedido não foi encerrado no banco");
+        assertNotNull(valorDoPedido("encerrado_em",pedido),"Data de encerramento do pedido não foi registrada");
+        assertEquals(1,contarHistorico(pedido,null,"ENCERRADO"),"Encerramento do pedido não foi registrado no histórico");
+
+        LOGGER.info("Valida que o pedido encerrado sai da lista de entregues e do kanban");
+        response = como(token(5)).when().get(caminho + "/entregues").then().extract().response();
+        assertFalse(response.jsonPath().getList("id",Integer.class).contains(pedido),"Pedido pago continua aguardando pagamento");
+        response = como(token(5)).when().get(caminho + "/kanban").then().extract().response();
+        assertFalse(response.jsonPath().getList("pedidos.flatten().id",Integer.class).contains(pedido),"Pedido encerrado continua no kanban");
+
+        LOGGER.info("Tenta registrar o pagamento do mesmo pedido de novo e aguarda o erro");
+        response = registrarPagamento(token(5),pedido);
+        assertEquals(409,response.statusCode(),"Pagamento registrado duas vezes para o mesmo pedido");
+        assertEquals(1,contarPagamentos(pedido),"Pedido ficou com mais de um pagamento");
+    }
+
+    //testa o pagamento de pedido não entregue, inexistente, sem token e por quem não é caixa.
+    @Test
+    public void registrarPagamentoInvalido(){
+        Response response;
+        Integer emPreparo;
+        Integer entregue;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        prepararEntidades();
+        emPreparo = criarPedido(id(0),8,"EM_PREPARO",10);
+        criarItem(emPreparo,1,"39.90",id(2),"EM_PREPARO");
+        entregue = criarPedido(id(0),9,"ENTREGUE",20);
+        criarItem(entregue,1,"39.90",id(2),"PRONTO");
+
+        LOGGER.info("Tenta registrar o pagamento de um pedido que ainda não foi entregue e aguarda o erro");
+        response = registrarPagamento(token(5),emPreparo);
+        assertEquals(409,response.statusCode(),"Pagamento registrado para pedido não entregue");
+        assertEquals("EM_PREPARO",valorDoPedido("status",emPreparo),"Pedido não entregue teve o status alterado");
+
+        LOGGER.info("Tenta registrar o pagamento de um pedido inexistente e aguarda o erro");
+        response = registrarPagamento(token(5),Integer.MAX_VALUE);
+        assertEquals(404,response.statusCode(),"Pagamento registrado para pedido inexistente");
+
+        LOGGER.info("Tenta registrar o pagamento com um garçom e aguarda o erro");
+        response = registrarPagamento(token(0),entregue);
+        assertEquals(403,response.statusCode(),"Garçom registrou o pagamento de um pedido");
+
+        LOGGER.info("Tenta registrar o pagamento sem token e aguarda o erro");
+        response = registrarPagamento("",entregue);
+        assertEquals(401,response.statusCode(),"Pagamento registrado sem autenticação");
+
+        LOGGER.info("Garante que as tentativas inválidas não registraram pagamento");
+        assertEquals("ENTREGUE",valorDoPedido("status",entregue),"Pedido entregue teve o status alterado");
+        assertEquals(0,contarPagamentos(entregue),"Pagamento gravado após tentativas inválidas");
+        assertEquals(0,contarPagamentos(emPreparo),"Pagamento gravado para pedido não entregue");
+    }
+
+    //testa os indicadores calculados só com os pedidos encerrados do período selecionado.
+    @Test
+    public void consultarEstatisticas(){
+        Response response;
+        Integer outroPrato;
+        Integer pedido;
+        LocalDateTime dia;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        prepararEntidades();
+        DbUtils.executar("DELETE FROM public.prato WHERE nome = ?", nomeOutroPrato);
+        outroPrato = ((Number) DbUtils.buscarValor("INSERT INTO public.prato (nome, preco) VALUES (?, 25.00) RETURNING id_prato",
+                nomeOutroPrato)).intValue();
+        dia = LocalDateTime.of(2001,3,10,12,0);
+
+        pedido = criarPedidoNaData(id(0),1,"ENCERRADO",dia,20);
+        criarItemDoPrato(pedido,idPrato,2,"79.80");
+        criarItemDoPrato(pedido,outroPrato,1,"25.00");
+        pedido = criarPedidoNaData(id(0),2,"ENCERRADO",dia.plusHours(1),40);
+        criarItemDoPrato(pedido,outroPrato,4,"100.00");
+        pedido = criarPedidoNaData(id(0),3,"ENCERRADO",dia.plusDays(1),30);
+        criarItemDoPrato(pedido,idPrato,1,"39.90");
+
+        LOGGER.info("Cria um pedido entregue e um encerrado fora do período, que não podem entrar no cálculo");
+        pedido = criarPedidoNaData(id(0),4,"ENTREGUE",dia.plusDays(1).plusHours(2),15);
+        criarItemDoPrato(pedido,outroPrato,7,"175.00");
+        pedido = criarPedidoNaData(id(0),5,"ENCERRADO",dia.plusDays(10),10);
+        criarItemDoPrato(pedido,idPrato,10,"399.00");
+
+        LOGGER.info("Consulta os dados estatísticos do período com o administrador");
+        response = given().queryParam("inicio","2001-03-10").queryParam("fim","2001-03-12")
+                .when().get("/estatistica").then().extract().response();
+        assertEquals(200,response.statusCode(),"Administrador não conseguiu consultar os dados estatísticos");
+        assertEquals(3,response.jsonPath().getInt("totalPedidos"),"Quantidade de pedidos encerrados no período divergente");
+
+        LOGGER.info("Valida os pedidos por dia, incluindo o dia sem pedidos");
+        assertEquals(List.of("2001-03-10","2001-03-11","2001-03-12"),response.jsonPath().getList("pedidosPorDia.dia",String.class),
+                "Dias do período divergentes");
+        assertEquals(List.of(2,1,0),response.jsonPath().getList("pedidosPorDia.quantidade",Integer.class),
+                "Quantidade de pedidos por dia divergente");
+
+        LOGGER.info("Valida o tempo de espera médio entre o registro e a entrega");
+        assertEquals(1800,response.jsonPath().getLong("tempoEsperaMedioSegundos"),"Tempo de espera médio divergente");
+
+        LOGGER.info("Valida o ranking dos pratos mais pedidos");
+        assertEquals(List.of(outroPrato,idPrato),response.jsonPath().getList("pratosMaisPedidos.idPrato",Integer.class),
+                "Ordem dos pratos mais pedidos divergente");
+        assertEquals(List.of(5,3),response.jsonPath().getList("pratosMaisPedidos.quantidade",Integer.class),
+                "Quantidade dos pratos mais pedidos divergente");
+
+        LOGGER.info("Consulta sem período e valida que são usados os últimos 30 dias");
+        response = given().when().get("/estatistica").then().extract().response();
+        assertEquals(200,response.statusCode(),"Não foi possível consultar os dados estatísticos sem período");
+        assertEquals(LocalDate.now().toString(),response.jsonPath().getString("fim"),"Período padrão não termina hoje");
+        assertEquals(30,response.jsonPath().getList("pedidosPorDia").size(),"Período padrão não tem 30 dias");
+    }
+
+    //testa as estatísticas com período invertido, sem token e com quem não é administrador.
+    @Test
+    public void consultarEstatisticasInvalido(){
+        Response response;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        prepararEntidades();
+
+        LOGGER.info("Tenta consultar com a data inicial depois da final e aguarda o erro");
+        response = given().queryParam("inicio","2001-03-12").queryParam("fim","2001-03-10")
+                .when().get("/estatistica").then().extract().response();
+        assertEquals(400,response.statusCode(),"Estatísticas consultadas com o período invertido");
+
+        LOGGER.info("Tenta consultar com uma data em formato inválido e aguarda o erro");
+        response = given().queryParam("inicio","10/03/2001").when().get("/estatistica").then().extract().response();
+        assertEquals(400,response.statusCode(),"Estatísticas consultadas com data inválida");
+
+        LOGGER.info("Tenta consultar sem token e aguarda o erro");
+        response = como("").when().get("/estatistica").then().extract().response();
+        assertEquals(401,response.statusCode(),"Estatísticas consultadas sem autenticação");
+
+        LOGGER.info("Tenta consultar com o caixa e aguarda o erro");
+        response = como(token(5)).when().get("/estatistica").then().extract().response();
+        assertEquals(403,response.statusCode(),"Usuário sem perfil de administrador consultou as estatísticas");
     }
 
 }

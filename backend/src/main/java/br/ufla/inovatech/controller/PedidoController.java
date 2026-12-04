@@ -45,6 +45,20 @@ public class PedidoController {
         return ResponseEntity.ok(pedidoService.consultarEntregues());
     }
 
+    //o caixa confirma o pagamento de um pedido entregue, encerrando o pedido.
+    @PostMapping("/{id}/pagamento")
+    public ResponseEntity<PagamentoResponse> registrarPagamento(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Integer id){
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "CAIXA");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.registrarPagamento(id, tokenService.extrairUsuario(token)));
+    }
+
     //registra a solicitação de edição feita pelo garçom durante o Tempo de Confirmação.
     @PostMapping("/{id}/solicitacao-edicao")
     public ResponseEntity<SolicitacaoEdicaoResponse> solicitarEdicao(

@@ -227,7 +227,7 @@ CREATE TABLE pagamento (
 
     valor NUMERIC(10,2) NOT NULL CHECK (valor > 0),
 
-    forma_pagamento VARCHAR(20) NOT NULL
+    forma_pagamento VARCHAR(20)
         CHECK (
             forma_pagamento IN (
                 'DINHEIRO',

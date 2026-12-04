@@ -6,16 +6,19 @@ import br.ufla.inovatech.dto.pedido.ColunaKanbanResponse;
 import br.ufla.inovatech.dto.pedido.ItemEntregueResponse;
 import br.ufla.inovatech.dto.pedido.ItemKanbanResponse;
 import br.ufla.inovatech.dto.pedido.ItemStatusResponse;
+import br.ufla.inovatech.dto.pedido.PagamentoResponse;
 import br.ufla.inovatech.dto.pedido.PedidoEntregueResponse;
 import br.ufla.inovatech.dto.pedido.PedidoKanbanResponse;
 import br.ufla.inovatech.dto.pedido.SolicitacaoEdicaoRequest;
 import br.ufla.inovatech.dto.pedido.SolicitacaoEdicaoResponse;
 import br.ufla.inovatech.model.HistoricoStatus;
 import br.ufla.inovatech.model.ItemPedido;
+import br.ufla.inovatech.model.Pagamento;
 import br.ufla.inovatech.model.Pedido;
 import br.ufla.inovatech.model.SolicitacaoEdicao;
 import br.ufla.inovatech.repository.HistoricoStatusRepository;
 import br.ufla.inovatech.repository.ItemPedidoRepository;
+import br.ufla.inovatech.repository.PagamentoRepository;
 import br.ufla.inovatech.repository.PedidoRepository;
 import br.ufla.inovatech.repository.SolicitacaoEdicaoRepository;
 import br.ufla.inovatech.repository.UsuarioRepository;
@@ -44,6 +47,7 @@ public class PedidoService {
     private ItemPedidoRepository itemPedidoRepository;
     private SolicitacaoEdicaoRepository solicitacaoEdicaoRepository;
     private HistoricoStatusRepository historicoStatusRepository;
+    private PagamentoRepository pagamentoRepository;
     private UsuarioRepository usuarioRepository;
     private NotificacaoService notificacaoService;
     private TokenService tokenService;
@@ -53,6 +57,7 @@ public class PedidoService {
     //recebe os repositórios e serviços usados no fluxo dos pedidos e o Tempo de Confirmação configurado.
     public PedidoService(PedidoRepository pedidoRepository,ItemPedidoRepository itemPedidoRepository,
                          SolicitacaoEdicaoRepository solicitacaoEdicaoRepository,HistoricoStatusRepository historicoStatusRepository,
+                         PagamentoRepository pagamentoRepository,
                          UsuarioRepository usuarioRepository,NotificacaoService notificacaoService,TokenService tokenService,
                          ApplicationEventPublisher eventos,
                          @Value("${pedido.tempo-confirmacao-minutos}") long tempoConfirmacaoMinutos){
@@ -60,6 +65,7 @@ public class PedidoService {
         this.itemPedidoRepository = itemPedidoRepository;
         this.solicitacaoEdicaoRepository = solicitacaoEdicaoRepository;
         this.historicoStatusRepository = historicoStatusRepository;
+        this.pagamentoRepository = pagamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.notificacaoService = notificacaoService;
         this.tokenService = tokenService;
@@ -106,6 +112,40 @@ public class PedidoService {
             responses.add(paraEntregueResponse(p));
         }
         return responses;
+    }
+
+    //registra o pagamento do pedido entregue com o caixa responsável e encerra o pedido.
+    @Transactional
+    public PagamentoResponse registrarPagamento(Integer idPedido, UsuarioTokenDTO caixa){
+        Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
+        if (pedido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        }
+        if (!"ENTREGUE".equals(pedido.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Apenas Pedidos no Status Entregue podem ter o Pagamento registrado");
+        }
+        BigDecimal valor = valorTotal(pedido);
+        if (valor.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Pedido não possui itens para pagamento");
+        }
+
+        LocalDateTime agora = LocalDateTime.now();
+        Pagamento pagamento = new Pagamento();
+        pagamento.setPedido(pedido);
+        pagamento.setCaixa(usuarioRepository.getReferenceById(caixa.id()));
+        pagamento.setValor(valor);
+        pagamento.setPagoEm(agora);
+        pagamentoRepository.save(pagamento);
+
+        pedido.setStatus("ENCERRADO");
+        pedido.setEncerradoEm(agora);
+        pedidoRepository.save(pedido);
+        registrarHistorico(pedido, null, pedido.getStatus(), caixa.id());
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        return new PagamentoResponse(pagamento.getId(), pedido.getId(), pagamento.getValor(), pagamento.getPagoEm(),
+                pedido.getStatus());
     }
 
     //grava a solicitação de edição do garçom dono do pedido e avisa os gestores de pedidos.
@@ -237,18 +277,25 @@ public class PedidoService {
                 p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
     }
 
-    //converte o pedido entregue somando o valor de cada item para chegar ao valor total.
+    //soma o valor de cada item para chegar ao valor total do pedido.
+    private BigDecimal valorTotal(Pedido p){
+        BigDecimal valorTotal = BigDecimal.ZERO;
+        for(ItemPedido i : p.getItens()){
+            valorTotal = valorTotal.add(i.getValorPedido());
+        }
+        return valorTotal;
+    }
+
+    //converte o pedido entregue com o preço unitário de cada item e o valor total.
     private PedidoEntregueResponse paraEntregueResponse(Pedido p){
         List<ItemEntregueResponse> itens = new ArrayList<>();
-        BigDecimal valorTotal = BigDecimal.ZERO;
         for(ItemPedido i : p.getItens()){
             BigDecimal precoUnitario = i.getValorPedido().divide(BigDecimal.valueOf(i.getQuantidade()), 2, RoundingMode.HALF_UP);
             itens.add(new ItemEntregueResponse(i.getId(), i.getPrato().getNome(), i.getQuantidade(), precoUnitario,
                     i.getValorPedido(), i.getObservacao()));
-            valorTotal = valorTotal.add(i.getValorPedido());
         }
         return new PedidoEntregueResponse(p.getId(), p.getNumeroMesa(), p.getNomeComanda(), p.getGarcom().getNome(),
-                p.getEntregueEm(), itens, valorTotal);
+                p.getEntregueEm(), itens, valorTotal(p));
     }
 
 }

@@ -28,6 +28,8 @@ public class Pedido {
     private LocalDateTime confirmadoEm;
     @Column(name = "entregue_em")
     private LocalDateTime entregueEm;
+    @Column(name = "encerrado_em")
+    private LocalDateTime encerradoEm;
     @OneToMany(mappedBy = "pedido")
     @OrderBy("id")
     private List<ItemPedido> itens = new ArrayList<>();
@@ -105,6 +107,16 @@ public class Pedido {
     //altera a data de entrega do pedido ao cliente.
     public void setEntregueEm(LocalDateTime entregueEm) {
         this.entregueEm = entregueEm;
+    }
+
+    //retorna a data em que o pagamento foi registrado e o pedido encerrado.
+    public LocalDateTime getEncerradoEm() {
+        return encerradoEm;
+    }
+
+    //altera a data de encerramento do pedido.
+    public void setEncerradoEm(LocalDateTime encerradoEm) {
+        this.encerradoEm = encerradoEm;
     }
 
     //retorna os itens do pedido ordenados pelo id.
