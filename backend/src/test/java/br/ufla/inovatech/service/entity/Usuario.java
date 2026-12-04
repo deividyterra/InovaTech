@@ -14,6 +14,7 @@ public class Usuario extends EntidadeTestes{
     private String nomeUsuario;
     private String cpf;
 
+    //cria o usuário de teste com nome, e-mail, nome de usuário e id.
     public Usuario(String nome,String email,String nomeUsuario,Integer id){
         super(id);
         this.email = email;
@@ -21,6 +22,7 @@ public class Usuario extends EntidadeTestes{
         this.nomeUsuario = nomeUsuario;
     };
 
+    //cria o usuário de teste com nome, e-mail, nome de usuário e senha.
     public Usuario(String nome,String email,String nomeUsuario,String senha){
         this.email = email;
         this.nome = nome;
@@ -28,6 +30,7 @@ public class Usuario extends EntidadeTestes{
         this.senha = senha;
     }
 
+    //cria uma cópia de outro usuário de teste.
     public Usuario(Usuario data){
         this.email = data.getEmail();
         this.senha = data.getSenha();
@@ -37,6 +40,7 @@ public class Usuario extends EntidadeTestes{
         super.setId(data.getId());
     }
 
+    //cria o usuário de teste a partir de um payload json.
     public Usuario(File data) {
         super();
         try {
@@ -46,42 +50,52 @@ public class Usuario extends EntidadeTestes{
         }
     }
 
+    //retorna o cpf do usuário.
     public String getCpf() {
         return cpf;
     }
 
+    //altera o cpf do usuário.
     public void setCpf(String cpf) {
         this.cpf = cpf;
     }
 
+    //retorna o nome do usuário.
     public String getNome() {
         return nome;
     }
 
+    //altera o nome do usuário.
     public void setNome(String nome) {
         this.nome = nome;
     }
 
+    //retorna o e-mail do usuário.
     public String getEmail() {
         return email;
     }
 
+    //altera o e-mail do usuário.
     public void setEmail(String email) {
         this.email = email;
     }
 
+    //retorna a senha do usuário.
     public String getSenha() {
         return senha;
     }
 
+    //altera a senha do usuário.
     public void setSenha(String senha) {
         this.senha = senha;
     }
 
+    //retorna o nome de usuário usado no login.
     public String getNomeUsuario() {
         return nomeUsuario;
     }
 
+    //altera o nome de usuário usado no login.
     public void setNomeUsuario(String nomeUsuario) {
         this.nomeUsuario = nomeUsuario;
     }

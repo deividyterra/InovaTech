@@ -7,6 +7,7 @@ public record ReadRequest(
         @NotBlank
         String token
 ) {
+    //limpa o token recebido.
     public ReadRequest{
         token = Sanitizer.token(token);
     }

@@ -11,6 +11,7 @@ public record DeleteRequest(
         @NotNull
         Integer id
 ) {
+    //limpa o token recebido.
     public DeleteRequest {
         token = Sanitizer.token(token);
     }

@@ -1,0 +1,91 @@
+package br.ufla.inovatech.controller;
+
+import br.ufla.inovatech.dto.pedido.*;
+import br.ufla.inovatech.service.PedidoService;
+import br.ufla.inovatech.service.Sanitizer;
+import br.ufla.inovatech.service.TokenService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/pedido")
+public class PedidoController {
+
+    private final PedidoService pedidoService;
+    private final TokenService tokenService;
+
+    //recebe os serviços usados pelas rotas de pedido.
+    public PedidoController(PedidoService pedidoService, TokenService tokenService) {
+        this.pedidoService = pedidoService;
+        this.tokenService = tokenService;
+    }
+
+    //exibe o kanban de pedidos para qualquer usuário logado.
+    @GetMapping("/kanban")
+    public ResponseEntity<List<ColunaKanbanResponse>> consultarKanban(
+            @RequestHeader(value = "Authorization", required = false) String authorization){
+        if (!tokenService.tokenValido(Sanitizer.token(authorization))) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(pedidoService.consultarKanban());
+    }
+
+    //lista ao caixa os pedidos entregues que aguardam pagamento.
+    @GetMapping("/entregues")
+    public ResponseEntity<List<PedidoEntregueResponse>> consultarEntregues(
+            @RequestHeader(value = "Authorization", required = false) String authorization){
+        HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "CAIXA");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.ok(pedidoService.consultarEntregues());
+    }
+
+    //o caixa confirma o pagamento de um pedido entregue, encerrando o pedido.
+    @PostMapping("/{id}/pagamento")
+    public ResponseEntity<PagamentoResponse> registrarPagamento(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Integer id){
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "CAIXA");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.registrarPagamento(id, tokenService.extrairUsuario(token)));
+    }
+
+    //registra a solicitação de edição feita pelo garçom durante o Tempo de Confirmação.
+    @PostMapping("/{id}/solicitacao-edicao")
+    public ResponseEntity<SolicitacaoEdicaoResponse> solicitarEdicao(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Integer id,
+            @RequestBody @Valid SolicitacaoEdicaoRequest request){
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "GARCOM");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.solicitarEdicao(id, request, tokenService.extrairUsuario(token)));
+    }
+
+    //atualiza o status de um item do pedido pelo chef responsável ou pelo gestor de pedidos.
+    @PutMapping("/item/{id}/status")
+    public ResponseEntity<ItemStatusResponse> atualizarStatusItem(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Integer id,
+            @RequestBody @Valid AtualizaStatusItemRequest request){
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "CHEF_COZINHA", "GESTOR_PEDIDOS");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.ok(pedidoService.atualizarStatusItem(id, request, tokenService.extrairUsuario(token)));
+    }
+
+}

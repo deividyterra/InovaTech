@@ -5,7 +5,7 @@
 -- =====================================================================
 -- 1. Limpeza do Banco
 -- =====================================================================
-DROP TABLE IF EXISTS pagamento, solicitacao_edicao, item_pedido, pedido,
+DROP TABLE IF EXISTS historico_status, notificacao, pagamento, solicitacao_edicao, item_pedido, pedido,
                      prato_ingrediente, ingrediente, prato, usuario CASCADE;
 
 -- =====================================================================
@@ -18,7 +18,7 @@ CREATE TABLE usuario (
     cpf CHAR(11) NOT NULL UNIQUE,
     email VARCHAR(150) NOT NULL UNIQUE,
     login_usuario VARCHAR(50) NOT NULL UNIQUE,
-    senha VARCHAR(255) NOT NULL,  -- texto puro
+    senha VARCHAR(255) NOT NULL,  -- hash BCrypt
     perfil VARCHAR(20) NOT NULL CHECK (
         perfil IN (
             'ADMINISTRADOR',
@@ -177,9 +177,11 @@ CREATE TABLE item_pedido (
 
 
 CREATE TABLE solicitacao_edicao (
+    id_solicitacao INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
     id_pedido INT NOT NULL,
     id_garcom INT NOT NULL,
-    id_gestor INT NOT NULL,
+    id_gestor INT,
 
     descricao VARCHAR(500) NOT NULL,
 
@@ -194,9 +196,6 @@ CREATE TABLE solicitacao_edicao (
 
     criada_em TIMESTAMP NOT NULL DEFAULT NOW(),
     respondida_em TIMESTAMP,
-
-    CONSTRAINT pk_solicitacao_edicao
-        PRIMARY KEY (id_pedido, id_garcom, id_gestor),
 
     CONSTRAINT fk_solicitacao_edicao_pedido
         FOREIGN KEY (id_pedido)
@@ -228,7 +227,7 @@ CREATE TABLE pagamento (
 
     valor NUMERIC(10,2) NOT NULL CHECK (valor > 0),
 
-    forma_pagamento VARCHAR(20) NOT NULL
+    forma_pagamento VARCHAR(20)
         CHECK (
             forma_pagamento IN (
                 'DINHEIRO',
@@ -249,6 +248,75 @@ CREATE TABLE pagamento (
         REFERENCES usuario(id_usuario)
 );
 
+
+CREATE TABLE notificacao (
+    id_notificacao INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    id_usuario INT NOT NULL,
+    id_pedido INT,
+
+    tipo VARCHAR(30) NOT NULL
+        CHECK (
+            tipo IN (
+                'SOLICITACAO_EDICAO',
+                'PEDIDO_PRONTO'
+            )
+        ),
+
+    mensagem VARCHAR(800) NOT NULL,
+    lida BOOLEAN NOT NULL DEFAULT FALSE,
+    criada_em TIMESTAMP NOT NULL DEFAULT NOW(),
+    lida_em TIMESTAMP,
+
+    CONSTRAINT fk_notificacao_usuario
+        FOREIGN KEY (id_usuario)
+        REFERENCES usuario(id_usuario)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_notificacao_pedido
+        FOREIGN KEY (id_pedido)
+        REFERENCES pedido(id_pedido)
+        ON DELETE CASCADE
+);
+
+
+CREATE TABLE historico_status (
+    id_historico INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    id_pedido INT NOT NULL,
+    id_item INT,
+    id_usuario INT,
+
+    status VARCHAR(25) NOT NULL
+        CHECK (
+            status IN (
+                'AGUARDANDO_CONFIRMACAO',
+                'EM_PREPARO',
+                'PRONTO',
+                'ENTREGUE',
+                'ENCERRADO',
+                'NA_FILA'
+            )
+        ),
+
+    alterado_em TIMESTAMP NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_historico_status_pedido
+        FOREIGN KEY (id_pedido)
+        REFERENCES pedido(id_pedido)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_historico_status_item
+        FOREIGN KEY (id_item)
+        REFERENCES item_pedido(id_item)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_historico_status_usuario
+        FOREIGN KEY (id_usuario)
+        REFERENCES usuario(id_usuario)
+        ON DELETE SET NULL
+);
+
 -- =====================================================================
 -- 3. Dados Iniciais
 -- =====================================================================
@@ -262,7 +330,7 @@ VALUES (
     '00000000000',
     'admin@inovatech.com',
     'admin',
-    '123456789',
+    '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm',
     'ADMINISTRADOR',
     TRUE,
     TRUE

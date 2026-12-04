@@ -43,6 +43,7 @@ public record CadastroRequest(
    )
    String perfil
 ) {
+   //limpa os dados recebidos e usa garçom como perfil padrão.
    public CadastroRequest {
       nome = Sanitizer.texto(nome);
       email = Sanitizer.email(email);

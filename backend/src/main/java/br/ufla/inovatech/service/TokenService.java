@@ -18,15 +18,17 @@ import java.util.Date;
 public class TokenService {
 
     private static final String ISSUER = "inovatech";
-    private static final String CLAIM_CPF = "cpf";
     private static final String CLAIM_PERFIL = "perfil";
 
     private final SecretKey chave;
     private final Duration expiracao;
+    private final SessaoService sessaoService;
 
+    //carrega a chave secreta e o tempo de expiração do token.
     public TokenService(
             @Value("${jwt.secret}") String chaveSecreta,
-            @Value("${jwt.expiracao-minutos}") long expiracaoMinutos) {
+            @Value("${jwt.expiracao-minutos}") long expiracaoMinutos,
+            SessaoService sessaoService) {
 
         byte[] bytes = chaveSecreta.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
@@ -34,17 +36,13 @@ public class TokenService {
         }
         this.chave = Keys.hmacShaKeyFor(bytes);
         this.expiracao = Duration.ofMinutes(expiracaoMinutos);
+        this.sessaoService = sessaoService;
     }
 
-    /**
-     * Gera um token assinado com o e-mail (subject), o CPF e o perfil do usuário.
-     */
-    public String gerarToken(String email, String cpf, String perfil) {
-        if (email == null || email.isBlank()) {
-            throw new IllegalArgumentException("O e-mail do usuário é obrigatório.");
-        }
-        if (cpf == null || cpf.isBlank()) {
-            throw new IllegalArgumentException("O CPF do usuário é obrigatório.");
+    //gera o token assinado com o id e o perfil do usuário.
+    public String gerarToken(Integer id, String perfil) {
+        if (id == null) {
+            throw new IllegalArgumentException("O id do usuário é obrigatório.");
         }
         if (perfil == null || perfil.isBlank()) {
             throw new IllegalArgumentException("O perfil do usuário é obrigatório.");
@@ -54,8 +52,8 @@ public class TokenService {
 
         return Jwts.builder()
                 .issuer(ISSUER)
-                .subject(email)
-                .claim(CLAIM_CPF, cpf)
+                .id(sessaoService.iniciar())
+                .subject(id.toString())
                 .claim(CLAIM_PERFIL, perfil)
                 .issuedAt(Date.from(agora))
                 .expiration(Date.from(agora.plus(expiracao)))
@@ -63,36 +61,33 @@ public class TokenService {
                 .compact();
     }
 
+    //valida o token e retorna o id e o perfil do usuário.
     public UsuarioTokenDTO extrairUsuario(String token) {
         Claims claims = validar(token);
 
-        String email = claims.getSubject();
-        String cpf = claims.get(CLAIM_CPF, String.class);
         String perfil = claims.get(CLAIM_PERFIL, String.class);
-
-        if (email == null || email.isBlank() || cpf == null || cpf.isBlank()
-                || perfil == null || perfil.isBlank()) {
-            throw new TokenInvalidoException("Token não contém e-mail, CPF ou perfil válidos.");
+        if (perfil == null || perfil.isBlank()) {
+            throw new TokenInvalidoException("Token não contém um perfil válido.");
         }
 
-        return new UsuarioTokenDTO(cpf, email, perfil);
+        try {
+            return new UsuarioTokenDTO(Integer.valueOf(claims.getSubject()), perfil);
+        } catch (NumberFormatException e) {
+            throw new TokenInvalidoException("Token não contém um usuário válido.", e);
+        }
     }
 
-    /** Atalho para obter só o e-mail do usuário a partir do token. */
-    public String extrairEmail(String token) {
-        return extrairUsuario(token).email();
-    }
-
-    /** Atalho para obter só o CPF do usuário a partir do token. */
-    public String extrairCpf(String token) {
-        return extrairUsuario(token).cpf();
-    }
-
-    /** Atalho para obter só o perfil do usuário a partir do token (ex.: "ADMINISTRADOR"). */
+    //retorna só o perfil do usuário a partir do token.
     public String extrairPerfil(String token) {
         return extrairUsuario(token).perfil();
     }
 
+    //encerra a sessão vinculada ao token.
+    public void encerrarSessao(String token) {
+        sessaoService.encerrar(validar(token).getId());
+    }
+
+    //confere a assinatura, a validade e a sessão do token.
     private Claims validar(String token) {
         if (token == null || token.isBlank()) {
             throw new TokenInvalidoException("Token não informado.");
@@ -103,8 +98,9 @@ public class TokenService {
             throw new TokenInvalidoException("Token mal formado.");
         }
 
+        Claims claims;
         try {
-            return Jwts.parser()
+            claims = Jwts.parser()
                     .verifyWith(chave)
                     .requireIssuer(ISSUER)
                     .build()
@@ -113,8 +109,14 @@ public class TokenService {
         } catch (JwtException | IllegalArgumentException e) {
             throw new TokenInvalidoException("Token inválido ou expirado.", e);
         }
+
+        if (!sessaoService.renovar(claims.getId())) {
+            throw new TokenInvalidoException("Sessão encerrada.");
+        }
+        return claims;
     }
 
+    //informa se o token é válido sem lançar exceção.
     public boolean tokenValido(String token) {
         try {
             validar(token);

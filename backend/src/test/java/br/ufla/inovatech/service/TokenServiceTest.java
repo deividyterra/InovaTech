@@ -3,53 +3,64 @@ package br.ufla.inovatech.service;
 import br.ufla.inovatech.dto.UsuarioTokenDTO;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class TokenServiceTest {
 
     private static final String SECRET = "chave-de-teste-com-pelo-menos-32-caracteres";
-    private static final String EMAIL = "maria@inovatech.com";
-    private static final String CPF = "52998224725";
+    private static final Integer ID = 42;
 
-    private final TokenService service = new TokenService(SECRET, 60);
+    private final TokenService service = new TokenService(SECRET, 60, new SessaoService(30));
 
     @Test
-    void geraTokenERecuperaEmailCpfEPerfil() {
-        String token = service.gerarToken(EMAIL, CPF, "GARCOM");
+    void geraTokenERecuperaIdEPerfil() {
+        String token = service.gerarToken(ID, "GARCOM");
 
         UsuarioTokenDTO usuario = service.extrairUsuario(token);
 
-        assertEquals(EMAIL, usuario.email());
-        assertEquals(CPF, usuario.cpf());
+        assertEquals(ID, usuario.id());
         assertEquals("GARCOM", usuario.perfil());
-        assertEquals(EMAIL, service.extrairEmail(token));
-        assertEquals(CPF, service.extrairCpf(token));
         assertEquals("GARCOM", service.extrairPerfil(token));
     }
 
     @Test
+    void tokenNaoExpoeCpfNemEmail() {
+        String token = service.gerarToken(ID, "ADMINISTRADOR");
+
+        String payload = new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8);
+
+        assertFalse(payload.contains("cpf"));
+        assertFalse(payload.contains("email"));
+        assertFalse(payload.contains("@"));
+    }
+
+    @Test
     void extraiPerfilDeAdministrador() {
-        String token = service.gerarToken("admin@inovatech.com", "00000000000", "ADMINISTRADOR");
+        String token = service.gerarToken(1, "ADMINISTRADOR");
 
         assertEquals("ADMINISTRADOR", service.extrairPerfil(token));
     }
 
     @Test
     void aceitaTokenComPrefixoBearer() {
-        String token = service.gerarToken(EMAIL, CPF, "ADMINISTRADOR");
+        String token = service.gerarToken(ID, "ADMINISTRADOR");
 
         assertEquals("ADMINISTRADOR", service.extrairPerfil("Bearer " + token));
     }
 
     @Test
-    void naoGeraTokenSemPerfil() {
-        assertThrows(IllegalArgumentException.class, () -> service.gerarToken(EMAIL, CPF, null));
-        assertThrows(IllegalArgumentException.class, () -> service.gerarToken(EMAIL, CPF, " "));
+    void naoGeraTokenSemIdOuPerfil() {
+        assertThrows(IllegalArgumentException.class, () -> service.gerarToken(null, "GARCOM"));
+        assertThrows(IllegalArgumentException.class, () -> service.gerarToken(ID, null));
+        assertThrows(IllegalArgumentException.class, () -> service.gerarToken(ID, " "));
     }
 
     @Test
     void rejeitaTokenAlterado() {
-        String token = service.gerarToken(EMAIL, CPF, "GARCOM");
+        String token = service.gerarToken(ID, "GARCOM");
         String adulterado = token.substring(0, token.length() - 2) + "xx";
 
         assertThrows(TokenInvalidoException.class, () -> service.extrairUsuario(adulterado));
@@ -57,18 +68,57 @@ class TokenServiceTest {
 
     @Test
     void rejeitaTokenAssinadoComOutraChave() {
-        TokenService outro = new TokenService("outra-chave-diferente-com-mais-de-32-chars", 60);
-        String token = outro.gerarToken(EMAIL, CPF, "ADMINISTRADOR");
+        TokenService outro = new TokenService("outra-chave-diferente-com-mais-de-32-chars", 60, new SessaoService(30));
+        String token = outro.gerarToken(ID, "ADMINISTRADOR");
 
         assertThrows(TokenInvalidoException.class, () -> service.extrairPerfil(token));
     }
 
     @Test
     void rejeitaTokenExpirado() {
-        TokenService expiraNaHora = new TokenService(SECRET, -1);
-        String token = expiraNaHora.gerarToken(EMAIL, CPF, "GARCOM");
+        TokenService expiraNaHora = new TokenService(SECRET, -1, new SessaoService(30));
+        String token = expiraNaHora.gerarToken(ID, "GARCOM");
 
+        assertThrows(TokenInvalidoException.class, () -> expiraNaHora.extrairUsuario(token));
+    }
+
+    @Test
+    void encerraSessaoInativa() {
+        TokenService sessaoCurta = new TokenService(SECRET, 60, new SessaoService(-1));
+        String token = sessaoCurta.gerarToken(ID, "GARCOM");
+
+        assertFalse(sessaoCurta.tokenValido(token));
+        assertThrows(TokenInvalidoException.class, () -> sessaoCurta.extrairUsuario(token));
+    }
+
+    @Test
+    void renovaSessaoAPartirDoUltimoUso() {
+        SessaoService sessaoService = new SessaoService(30);
+        String sessao = sessaoService.iniciar();
+
+        assertTrue(sessaoService.renovar(sessao));
+        assertTrue(sessaoService.renovar(sessao));
+        assertFalse(sessaoService.renovar("sessao-inexistente"));
+        assertFalse(sessaoService.renovar(null));
+    }
+
+    @Test
+    void rejeitaTokenAposLogout() {
+        String token = service.gerarToken(ID, "GARCOM");
+        assertTrue(service.tokenValido(token));
+
+        service.encerrarSessao(token);
+
+        assertFalse(service.tokenValido(token));
         assertThrows(TokenInvalidoException.class, () -> service.extrairUsuario(token));
+    }
+
+    @Test
+    void rejeitaTokenDeSessaoDesconhecida() {
+        TokenService outraInstancia = new TokenService(SECRET, 60, new SessaoService(30));
+        String token = outraInstancia.gerarToken(ID, "GARCOM");
+
+        assertFalse(service.tokenValido(token));
     }
 
     @Test
