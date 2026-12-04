@@ -226,13 +226,6 @@ function iniciarNovoAdmin() {
     });
     setModalUsuario({ modo, usuario });
   }
-const navigate = useNavigate();
-
-function handleLogout(e) {
-  e.preventDefault();
-  localStorage.removeItem("token");
-  navigate("/login");
-}
   async function handleSubmitNovo(e) {
     e.preventDefault();
     if (salvando) return;

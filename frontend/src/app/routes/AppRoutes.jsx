@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import LoginPage from '../../features/auth/LoginPage';
 import UsuariosPage from '../../features/usuario/UsuariosPage';
 import VisaoGeralPage from '../../features/estatisticas/VisaoGeralPage';
+import PedidosKanbanPage from "../../features/pedidos/PedidosKanbanPage";
 
 export function AppRoutes() {
   return (
@@ -12,6 +13,7 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/usuarios" element={<UsuariosPage />} />
         <Route path="/visao-geral" element={<VisaoGeralPage />} />
+        <Route path="/pedidos" element={<PedidosKanbanPage />} />
 
         {/* telas provisórias até criarmos os componentes reais dentro de features/ */}
         <Route path="/dashboard" element={<h1>Dashboard Principal</h1>} />
