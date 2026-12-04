@@ -1,9 +1,16 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { consultarEstatisticas } from "../../services/estatistica.api";
+import { listarIngredientes } from "../../services/estoque.api";
+import {
+  assinarEventosTempoReal,
+  consultarKanbanPedidos,
+} from "../../services/pedidos.api";
+import { listarPratosCardapio } from "../../services/pratos.api";
 import "./VisaoGeralPage.css";
 
 /* ========================
-   DADOS INICIAIS (MOCK)
+   CONSTANTES
 ======================== */
 
 const MENU = [
@@ -12,78 +19,6 @@ const MENU = [
   { label: "Visão geral", icon: "visao", rota: "/visao-geral", ativo: true },
   { label: "Estoque", icon: "estoque", rota: "/estoque" },
   { label: "Usuários", icon: "usuarios", rota: "/usuarios" },
-];
-
-const KPIS = [
-  {
-    id: "pedidos-turno",
-    titulo: "Pedidos no turno",
-    valor: "48",
-    rodape: "11 ainda em aberto",
-    variante: "verde-claro",
-  },
-  {
-    id: "recebido-caixa",
-    titulo: "Recebido no caixa",
-    valor: "R$ 2.460",
-    rodape: "36 pedidos pagos",
-    variante: "verde-escuro",
-  },
-  {
-    id: "preparo-medio",
-    titulo: "Preparo médio",
-    valor: "18 min",
-    rodape: "Acompanhe a cozinha",
-    variante: "amarelo",
-  },
-  {
-    id: "ingredientes-alerta",
-    titulo: "Ingredientes em alerta",
-    valor: "04",
-    rodape: "Revise o estoque",
-    variante: "rosa",
-  },
-];
-
-const RITMO_SERVICO = [
-  { hora: "11h", pedidos: 4 },
-  { hora: "12h", pedidos: 9 },
-  { hora: "13h", pedidos: 15, pico: true },
-  { hora: "14h", pedidos: 12 },
-  { hora: "15h", pedidos: 6 },
-  { hora: "16h", pedidos: 3 },
-];
-
-const ALERTAS_SERVICO = [
-  {
-    id: "01",
-    tag: "01 / ESTOQUE",
-    titulo: "Cogumelos abaixo do mínimo.",
-    descricao: "Reponha para manter o risoto disponível.",
-    imagem:
-      "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=160&q=80",
-  },
-  {
-    id: "02",
-    tag: "02 / ATENDIMENTO",
-    titulo: "3 pedidos prontos aguardando retirada.",
-    descricao: "Priorize a saída com os garçons.",
-  },
-];
-
-const SETORES = [
-  {
-    nome: "Cozinha",
-    detalhe: "4 em preparo · 2 cozinheiros",
-  },
-  {
-    nome: "Atendimento",
-    detalhe: "3 prontos para retirada",
-  },
-  {
-    nome: "Caixa",
-    detalhe: "3 mesas aguardando pagamento",
-  },
 ];
 
 /* ========================
@@ -120,19 +55,220 @@ function Icon({ name }) {
   );
 }
 
+function obterUsuarioLogado() {
+  try {
+    const salvo = JSON.parse(localStorage.getItem("usuario") || "{}");
+    return {
+      nome: salvo.nome || "Administrador",
+      cargo: "Administrador",
+    };
+  } catch {
+    return { nome: "Administrador", cargo: "Administrador" };
+  }
+}
+
+function formatarDiaCurto(isoDate) {
+  if (!isoDate) return "";
+  const [, mes, dia] = String(isoDate).split("-");
+  return dia && mes ? `${dia}/${mes}` : String(isoDate);
+}
+
 /* ========================
    PÁGINA
 ======================== */
 
 export default function VisaoGeralPage() {
   const navigate = useNavigate();
-  const [abaAtiva, setAbaAtiva] = useState("administracao");
+  const usuario = useMemo(() => obterUsuarioLogado(), []);
 
-  const maxPedidos = Math.max(...RITMO_SERVICO.map((item) => item.pedidos), 1);
+  const [abaAtiva, setAbaAtiva] = useState("administracao");
+  const [carregando, setCarregando] = useState(true);
+  const [estatistica, setEstatistica] = useState(null);
+  const [pedidosKanban, setPedidosKanban] = useState([]);
+  const [ingredientes, setIngredientes] = useState([]);
+  const [pratos, setPratos] = useState([]);
+
+  const carregarIndicadores = useCallback(async (silencioso = false) => {
+    if (!silencioso) setCarregando(true);
+    try {
+      const [dadosEst, listaKanban, listaIng, listaPratos] = await Promise.all([
+        consultarEstatisticas(),
+        consultarKanbanPedidos().catch(() => []),
+        listarIngredientes().catch(() => []),
+        listarPratosCardapio().catch(() => []),
+      ]);
+
+      setEstatistica(dadosEst);
+      setPedidosKanban(listaKanban);
+      setIngredientes(listaIng);
+      setPratos(listaPratos);
+    } catch {
+      // Mantém dados atuais em caso de oscilação
+    } finally {
+      if (!silencioso) setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarIndicadores(false);
+
+    const cancelarSse = assinarEventosTempoReal({
+      onAtualizacao: () => carregarIndicadores(true),
+    });
+    const intervalo = setInterval(() => carregarIndicadores(true), 30000);
+
+    return () => {
+      cancelarSse();
+      clearInterval(intervalo);
+    };
+  }, [carregarIndicadores]);
+
+  const kpis = useMemo(() => {
+    const pedidosEncerrados = Number(estatistica?.totalPedidos ?? 0);
+    const pedidosAbertos = pedidosKanban.filter((p) => p.status !== "ENCERRADO").length;
+    const totalPedidosTurno = pedidosEncerrados + pedidosAbertos;
+
+    const esperaSeg = Number(estatistica?.tempoEsperaMedioSegundos ?? 0);
+    const esperaMin = Math.round(esperaSeg / 60);
+
+    const ingredientesCriticos = ingredientes.filter(
+      (i) => i.status === "critico" || i.status === "zerado"
+    );
+
+    const pratoTop = estatistica?.pratosMaisPedidos?.[0];
+    const valorPratoTop = pratoTop
+      ? `${pratoTop.nome}`
+      : `${pratos.filter((p) => p.disponivel).length} pratos ativos`;
+    const rodapePratoTop = pratoTop
+      ? `${pratoTop.quantidade} porções encerradas`
+      : "Cardápio disponível";
+
+    return [
+      {
+        id: "pedidos-turno",
+        titulo: "Pedidos no período",
+        valor: String(totalPedidosTurno).padStart(2, "0"),
+        rodape: `${pedidosAbertos} ainda em aberto`,
+        variante: "verde-claro",
+      },
+      {
+        id: "prato-lider",
+        titulo: "Mais pedido",
+        valor: valorPratoTop,
+        rodape: rodapePratoTop,
+        variante: "verde-escuro",
+      },
+      {
+        id: "preparo-medio",
+        titulo: "Espera média",
+        valor: esperaSeg > 0 ? `${esperaMin} min` : "—",
+        rodape: "Pedidos encerrados",
+        variante: "amarelo",
+      },
+      {
+        id: "ingredientes-alerta",
+        titulo: "Ingredientes em alerta",
+        valor: String(ingredientesCriticos.length).padStart(2, "0"),
+        rodape: "Revise o estoque",
+        variante: "rosa",
+      },
+    ];
+  }, [estatistica, pedidosKanban, ingredientes, pratos]);
+
+  const serieGrafico = useMemo(() => {
+    const listaDias = estatistica?.pedidosPorDia || [];
+    if (listaDias.length === 0) return [];
+
+    const maiorQtd = Math.max(...listaDias.map((d) => d.quantidade), 0);
+    return listaDias.map((d) => ({
+      hora: formatarDiaCurto(d.dia),
+      pedidos: d.quantidade,
+      pico: maiorQtd > 0 && d.quantidade === maiorQtd,
+    }));
+  }, [estatistica]);
+
+  const maxPedidos = useMemo(
+    () => Math.max(...serieGrafico.map((item) => item.pedidos), 1),
+    [serieGrafico]
+  );
+
+  const alertasServico = useMemo(() => {
+    const lista = [];
+    const criticos = ingredientes.filter(
+      (i) => i.status === "critico" || i.status === "zerado"
+    );
+
+    if (criticos.length > 0) {
+      const primeiro = criticos[0];
+      lista.push({
+        id: "01",
+        tag: "01 / ESTOQUE",
+        titulo:
+          primeiro.status === "zerado"
+            ? `${primeiro.nome} zerado no estoque.`
+            : `${primeiro.nome} abaixo do mínimo.`,
+        descricao:
+          criticos.length > 1
+            ? `Mais ${criticos.length - 1} insumo(s) precisam de reposição.`
+            : "Reponha para evitar indisponibilidade no cardápio.",
+      });
+    } else {
+      lista.push({
+        id: "01",
+        tag: "01 / ESTOQUE",
+        titulo: "Estoque abastecido.",
+        descricao: "Todos os ingredientes estão acima do nível mínimo.",
+      });
+    }
+
+    const prontos = pedidosKanban.filter((p) => p.status === "PRONTO").length;
+    lista.push({
+      id: "02",
+      tag: "02 / ATENDIMENTO",
+      titulo:
+        prontos > 0
+          ? `${prontos} pedido(s) pronto(s) aguardando retirada.`
+          : "Nenhum pedido parado no balcão.",
+      descricao:
+        prontos > 0
+          ? "Priorize a saída com os garçons."
+          : "Fluxo de entrega em dia.",
+    });
+
+    return lista;
+  }, [ingredientes, pedidosKanban]);
+
+  const setores = useMemo(() => {
+    const emPreparo = pedidosKanban.filter((p) => p.status === "EM_PREPARO");
+    const chefsUnicos = new Set(
+      emPreparo
+        .map((p) => p.cozinheiro)
+        .filter(Boolean)
+        .flatMap((c) => c.split(",").map((s) => s.trim()))
+    );
+    const prontos = pedidosKanban.filter((p) => p.status === "PRONTO").length;
+    const entregues = pedidosKanban.filter((p) => p.status === "ENTREGUE").length;
+
+    return [
+      {
+        nome: "Cozinha",
+        detalhe: `${emPreparo.length} em preparo · ${chefsUnicos.size} cozinheiro(s)`,
+      },
+      {
+        nome: "Atendimento",
+        detalhe: `${prontos} pronto(s) para retirada`,
+      },
+      {
+        nome: "Caixa",
+        detalhe: `${entregues} mesa(s) aguardando pagamento`,
+      },
+    ];
+  }, [pedidosKanban]);
 
   function handleLogout(e) {
     e.preventDefault();
     localStorage.removeItem("token");
+    localStorage.removeItem("usuario");
     navigate("/login");
   }
 
@@ -176,7 +312,7 @@ export default function VisaoGeralPage() {
 
         <div className="sidebar__footer">
           <strong>Restaurante e Cantina Padre Bueno</strong>
-          <span>Administrador</span>
+          <span>{usuario.cargo}</span>
           <a href="/login" onClick={handleLogout}>
             Sair da conta
           </a>
@@ -191,11 +327,11 @@ export default function VisaoGeralPage() {
           <div className="topbar__right">
             <span className="topbar__sync">
               <i className="topbar__dot" />
-              Sincronizado agora
+              {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
-              <strong>Marina Costa</strong>
-              <span>Administrador</span>
+              <strong>{usuario.nome}</strong>
+              <span>{usuario.cargo}</span>
             </div>
           </div>
         </header>
@@ -231,7 +367,7 @@ export default function VisaoGeralPage() {
 
           {/* 4 Cards de KPIs */}
           <section className="vg-kpis" aria-label="Indicadores principais">
-            {KPIS.map((kpi) => (
+            {kpis.map((kpi) => (
               <article
                 key={kpi.id}
                 className={`vg-kpi-card vg-kpi-card--${kpi.variante}`}
@@ -248,30 +384,38 @@ export default function VisaoGeralPage() {
             {/* Gráfico de barras */}
             <article className="vg-card vg-ritmo">
               <header className="vg-card__header">
-                <h3>Ritmo do serviço</h3>
-                <p>Pedidos por horário · exemplo de visualização</p>
+                <h3>Pedidos encerrados por dia</h3>
+                <p>
+                  {estatistica
+                    ? `Período de ${formatarDiaCurto(estatistica.inicio)} a ${formatarDiaCurto(estatistica.fim)}`
+                    : "Histórico consolidado do sistema"}
+                </p>
               </header>
 
-              <div className="vg-grafico">
-                {RITMO_SERVICO.map((item) => {
-                  const alturaPercentual = Math.round((item.pedidos / maxPedidos) * 100);
-                  return (
-                    <div key={item.hora} className="vg-grafico__coluna">
-                      <span className="vg-grafico__numero">{item.pedidos}</span>
-                      <div className="vg-grafico__trilho">
-                        <div
-                          className={`vg-grafico__barra ${
-                            item.pico ? "vg-grafico__barra--pico" : ""
-                          }`}
-                          style={{ height: `${alturaPercentual}%` }}
-                          title={`${item.hora}: ${item.pedidos} pedidos`}
-                        />
+              {serieGrafico.length === 0 ? (
+                <p>Nenhum pedido encerrado registrado no período.</p>
+              ) : (
+                <div className="vg-grafico">
+                  {serieGrafico.map((item) => {
+                    const alturaPercentual = Math.round((item.pedidos / maxPedidos) * 100);
+                    return (
+                      <div key={item.hora} className="vg-grafico__coluna">
+                        <span className="vg-grafico__numero">{item.pedidos}</span>
+                        <div className="vg-grafico__trilho">
+                          <div
+                            className={`vg-grafico__barra ${
+                              item.pico ? "vg-grafico__barra--pico" : ""
+                            }`}
+                            style={{ height: `${alturaPercentual}%` }}
+                            title={`${item.hora}: ${item.pedidos} pedido(s)`}
+                          />
+                        </div>
+                        <span className="vg-grafico__hora">{item.hora}</span>
                       </div>
-                      <span className="vg-grafico__hora">{item.hora}</span>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </article>
 
             {/* Card lateral de alertas */}
@@ -281,15 +425,8 @@ export default function VisaoGeralPage() {
               </header>
 
               <div className="vg-atencao__lista">
-                {ALERTAS_SERVICO.map((alerta) => (
+                {alertasServico.map((alerta) => (
                   <div key={alerta.id} className="vg-atencao__item">
-                    {alerta.imagem && (
-                      <img
-                        src={alerta.imagem}
-                        alt={alerta.titulo}
-                        className="vg-atencao__thumb"
-                      />
-                    )}
                     <div className="vg-atencao__texto">
                       <span className="vg-atencao__tag">{alerta.tag}</span>
                       <p>
@@ -308,11 +445,11 @@ export default function VisaoGeralPage() {
           <section className="vg-card vg-setores">
             <div className="vg-setores__topo">
               <h3>Por setor</h3>
-              <span className="vg-tag-proposta">PROPOSTA ADICIONAL</span>
+              <span className="vg-tag-proposta">AO VIVO</span>
             </div>
 
             <div className="vg-setores__grid">
-              {SETORES.map((setor) => (
+              {setores.map((setor) => (
                 <div key={setor.nome} className="vg-setor-item">
                   <strong>{setor.nome}</strong>
                   <span>{setor.detalhe}</span>
@@ -322,8 +459,7 @@ export default function VisaoGeralPage() {
           </section>
 
           <p className="vg-rodape-nota">
-            O indicador genérico de &ldquo;status&rdquo; ainda precisa de definição; não foi
-            apresentado como métrica validada.
+            Dados sincronizados em tempo real com os módulos de Pedidos e Estoque.
           </p>
         </main>
       </div>
