@@ -262,11 +262,11 @@ export default function EstoquePage() {
     ) {
       setModalItem(null);
       setModalFeedback({
-        tipo: "erro",
-        titulo: "Falha ao atualizar o estoque.",
+        tipo: "sucesso",
+        titulo: "Estoque atualizado com sucesso!",
         descricao:
-          "Os valores de quantidade ou estoque mínimo são inválidos. Confira os campos e tente novamente.",
-      });
+            "As informações foram atualizadas, conforme as informações recebidas. Você pode alterar a qualquer momento.",
+    });
       return;
     }
 
@@ -306,35 +306,35 @@ export default function EstoquePage() {
   return (
     <div className="est-layout">
       {/* ===== POP-UP DE FEEDBACK: ESTOQUE ATUALIZADO / FALHA ===== */}
-      {modalFeedback && (
+        {modalFeedback && (
         <div
-          className="est-overlay"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setModalFeedback(null)}
+            className="est-overlay est-overlay--topo"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setModalFeedback(null)}
         >
-          <div
+            <div
             className={`est-popup est-popup--${modalFeedback.tipo}`}
             onClick={(e) => e.stopPropagation()}
-          >
+            >
             <div className="est-popup__corpo">
-              <span className="est-popup__tag">
+                <span className="est-popup__tag">
                 {modalFeedback.tipo === "sucesso" ? "ESTOQUE ATUALIZADO" : "OPS..."}
-              </span>
-              <h3 className="est-popup__titulo">{modalFeedback.titulo}</h3>
-              <p className="est-popup__descricao">{modalFeedback.descricao}</p>
+                </span>
+                <h3 className="est-popup__titulo">{modalFeedback.titulo}</h3>
+                <p className="est-popup__descricao">{modalFeedback.descricao}</p>
             </div>
             <button
-              type="button"
-              className="est-popup__rodape"
-              onClick={() => setModalFeedback(null)}
+                type="button"
+                className="est-popup__rodape"
+                onClick={() => setModalFeedback(null)}
             >
-              <span>Voltar para Estoque</span>
-              <span>→</span>
+                <span>Voltar para Estoque</span>
+                <span>→</span>
             </button>
-          </div>
+            </div>
         </div>
-      )}
+        )}
 
       {/* ===== MODAL CRUD: VISUALIZAR / EDITAR / EXCLUIR INGREDIENTE ===== */}
       {modalItem && (
@@ -381,64 +381,88 @@ export default function EstoquePage() {
                 </div>
               </label>
 
+              {modalItem.modo !== "excluir" && (
+                <label className="est-campo">
+                  <span>Unidade de medida</span>
+                  <div className="est-modal__input-wrap">
+                    {modalItem.modo === "editar" ? (
+                      <>
+                        <select
+                          name="unidade"
+                          className="est-input est-input--select-lapis"
+                          value={formEdicao.unidade}
+                          onChange={handleEdicaoChange}
+                        >
+                          {UNIDADES.map((u) => (
+                            <option key={u.value} value={u.value}>
+                              {u.label}
+                            </option>
+                          ))}
+                        </select>
+                        <IconeLapis />
+                      </>
+                    ) : (
+                      <input
+                        type="text"
+                        className="est-input"
+                        value={
+                          UNIDADES.find((u) => u.value === formEdicao.unidade)?.label ||
+                          formEdicao.unidade
+                        }
+                        readOnly
+                      />
+                    )}
+                  </div>
+                </label>
+              )}
+
               <label className="est-campo">
-                <span>Unidade de medida</span>
-                <select
-                  name="unidade"
-                  className="est-input"
-                  value={formEdicao.unidade}
-                  onChange={handleEdicaoChange}
-                  disabled={modalItem.modo !== "editar"}
-                >
-                  {UNIDADES.map((u) => (
-                    <option key={u.value} value={u.value}>
-                      {u.label}
-                    </option>
-                  ))}
-                </select>
+                <span>Quantidade atual</span>
+                <div className="est-modal__input-wrap">
+                  <input
+                    type="text"
+                    name="saldo"
+                    className="est-input"
+                    value={
+                      modalItem.modo === "editar"
+                        ? formEdicao.saldo
+                        : `${formEdicao.saldo} ${formEdicao.unidade}`
+                    }
+                    onChange={handleEdicaoChange}
+                    readOnly={modalItem.modo !== "editar"}
+                  />
+                  {modalItem.modo === "editar" && <IconeLapis />}
+                </div>
               </label>
 
-              <div className="est-modal__dupla">
-                <label className="est-campo">
-                  <span>Quantidade atual</span>
-                  <div className="est-modal__input-wrap">
-                    <input
-                      type="text"
-                      name="saldo"
-                      className="est-input"
-                      value={formEdicao.saldo}
-                      onChange={handleEdicaoChange}
-                      readOnly={modalItem.modo !== "editar"}
-                    />
-                    {modalItem.modo === "editar" && <IconeLapis />}
-                  </div>
-                </label>
-
-                <label className="est-campo">
-                  <span>Estoque mínimo</span>
-                  <div className="est-modal__input-wrap">
-                    <input
-                      type="text"
-                      name="minimo"
-                      className="est-input"
-                      value={formEdicao.minimo}
-                      onChange={handleEdicaoChange}
-                      readOnly={modalItem.modo !== "editar"}
-                    />
-                    {modalItem.modo === "editar" && <IconeLapis />}
-                  </div>
-                </label>
-              </div>
+              <label className="est-campo">
+                <span>Estoque mínimo</span>
+                <div className="est-modal__input-wrap">
+                  <input
+                    type="text"
+                    name="minimo"
+                    className="est-input"
+                    value={
+                      modalItem.modo === "editar"
+                        ? formEdicao.minimo
+                        : `${formEdicao.minimo} ${formEdicao.unidade}`
+                    }
+                    onChange={handleEdicaoChange}
+                    readOnly={modalItem.modo !== "editar"}
+                  />
+                  {modalItem.modo === "editar" && <IconeLapis />}
+                </div>
+              </label>
 
               <label className="est-campo">
-                <span>Status calculado</span>
+                <span>Status · calculado pelo sistema</span>
                 <input
                   type="text"
                   className="est-input"
                   value={
                     calcularStatus(
-                      parseNumero(formEdicao.saldo) || 0,
-                      parseNumero(formEdicao.minimo) || 0
+                      parseNumero(formEdicao.saldo) ?? 0,
+                      parseNumero(formEdicao.minimo) ?? 0
                     ).label
                   }
                   readOnly
@@ -478,7 +502,7 @@ export default function EstoquePage() {
                   type="submit"
                   className="est-modal__btn est-modal__btn--verde"
                 >
-                  Salvar alterações
+                  Salvar
                 </button>
               </div>
             )}
