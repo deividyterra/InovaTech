@@ -30,6 +30,7 @@ public record AtualizaRequest(
         @Digits(integer = 7, fraction = 3)
         BigDecimal quantidadeEstoque
 ) {
+    //limpa o nome e padroniza a unidade de medida em maiúsculas.
     public AtualizaRequest {
         nome = Sanitizer.texto(nome);
         unidadeMedida = unidadeMedida == null ? null : unidadeMedida.trim().toUpperCase();

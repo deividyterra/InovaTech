@@ -14,10 +14,12 @@ public class AutenticacaoInterceptor implements HandlerInterceptor {
 
     private final TokenService tokenService;
 
+    //recebe o serviço de token usado na validação.
     public AutenticacaoInterceptor(TokenService tokenService) {
         this.tokenService = tokenService;
     }
 
+    //bloqueia com 401 as requisições sem token válido ou com sessão encerrada.
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
         if (CorsUtils.isPreFlightRequest(request)) return true;

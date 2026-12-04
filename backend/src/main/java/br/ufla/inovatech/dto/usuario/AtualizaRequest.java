@@ -23,6 +23,7 @@ public record AtualizaRequest(
         @Unico(entidade = Usuario.class, campo = "cpf", message = "CPF já cadastrado")
         String cpf
 ) {
+    //limpa o nome e padroniza o e-mail e o cpf recebidos.
     public AtualizaRequest {
         nome = Sanitizer.texto(nome);
         email = Sanitizer.email(email);

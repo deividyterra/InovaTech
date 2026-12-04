@@ -31,6 +31,7 @@ public record CadastroRequest(
         @NotEmpty(message = "O prato deve ter pelo menos um ingrediente")
         List<@Valid @NotNull IngredienteRequest> ingredientes
 ) {
+    //limpa o nome e a descrição recebidos no cadastro.
     public CadastroRequest {
         nome = Sanitizer.texto(nome);
         descricao = (descricao == null || descricao.isBlank()) ? null : Sanitizer.texto(descricao);

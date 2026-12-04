@@ -24,12 +24,14 @@ public class UsuarioAPICasoTeste extends BaseTeste{
     private static final Logger LOGGER = Logger.getLogger(UsuarioAPICasoTeste.class.getName());
     private static final String caminho = "/usuario";
 
+    //remove do banco usuários com o mesmo cpf, login ou e-mail antes do teste.
     public void limpar(Usuario usuario){
         cleanBefore(usuario,"cpf",usuario.getCpf());
         cleanBefore(usuario,"login_usuario",usuario.getNomeUsuario());
         cleanBefore(usuario,"email", usuario.getEmail());
     }
 
+    //testa o cadastro, login, edição e exclusão de um usuário.
     @Test
     public void usuarioFluxoSimples(){
         Response response;
@@ -65,6 +67,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(204,response.statusCode(),"Não foi possível apagar a entidade");
     }
 
+    //busca no banco o id do usuário pelo cpf.
     private Integer buscarId(Usuario usuario){
         Object id = DbUtils.buscarValor("SELECT " + usuario.colunaId() + " FROM public." + usuario.tabela()
                 + " WHERE cpf = ?", usuario.getCpf());
@@ -73,6 +76,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         return usuario.getId();
     }
 
+    //envia a troca de senha usando o token informado.
     private Response alterarSenha(Integer id, String token, String senhaAtual, String novaSenha, String confirmarSenha){
         Map<String, String> corpo = new HashMap<>();
         corpo.put("senhaAtual", senhaAtual);
@@ -89,6 +93,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
                 .then().extract().response();
     }
 
+    //testa a troca de senha com dados inválidos, pelo próprio usuário e pelo administrador.
     @Test
     public void alterarSenha(){
         Response response;
@@ -166,6 +171,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(404, response.statusCode(), "Senha alterada para um usuário inexistente");
     }
 
+    //consulta o perfil do usuário dono do token informado.
     private Response consultarPerfil(String token){
         RequestSpecification requisicao = given().config(RestAssured.config()
                 .headerConfig(HeaderConfig.headerConfig().overwriteHeadersWithName("Authorization")));
@@ -176,6 +182,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
                 .then().extract().response();
     }
 
+    //testa a troca de senha obrigatória no primeiro acesso.
     @Test
     public void primeiroAcessoTrocaSenha(){
         Response response;
@@ -218,6 +225,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertFalse(response.jsonPath().getBoolean("trocarSenha"), "A troca de senha continua sendo exigida após a alteração");
     }
 
+    //testa a consulta do perfil sem token.
     @Test
     public void consultarPerfilSemToken(){
         Response response;
@@ -227,6 +235,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(401, response.statusCode(), "Perfil consultado sem autenticação");
     }
 
+    //testa que o administrador precisa da senha atual para trocar a própria senha.
     @Test
     public void administradorAlterarPropriaSenhaExigeSenhaAtual(){
         Response response;
@@ -246,6 +255,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(400, response.statusCode(), "Administrador alterou a própria senha com a senha atual incorreta");
     }
 
+    //testa o cadastro sem e-mail, senha, nome de usuário e cpf.
     @Test
     public void cadastroCamposObrigatorios(){
         Response response;
@@ -277,6 +287,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(400,response.statusCode(),"Erro na validação de obrigatoriedade do campo cpf");
     }
 
+    //testa o cadastro com uma senha fraca.
     @Test
     public void cadastroSenhaFraca(){
         Response response;
@@ -290,6 +301,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(400,response.statusCode(),"Erro na validação de senha fraca");
     }
 
+    //testa o login com senha e nome de usuário incorretos.
     @Test
     public void loginCredenciaisIncorretas(){
         Response response;
@@ -313,6 +325,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
 
     }
 
+    //testa o cadastro de dois usuários com o mesmo cpf.
     @Test
     public void cadastroUnicidadeCpf(){
         Response response;
@@ -334,6 +347,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
 
     }
 
+    //testa o cadastro de dois usuários com o mesmo nome de usuário.
     @Test
     public void cadastroUnicidadeNomeUsuario(){
         Response response;
@@ -354,6 +368,7 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de nome de usuário");
     }
 
+    //testa o cadastro de dois usuários com o mesmo e-mail.
     @Test
     public void cadastroUnicidadeEmail(){
         Response response;

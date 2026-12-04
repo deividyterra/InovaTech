@@ -15,10 +15,12 @@ public class SessaoService {
     private final Map<String, Instant> ultimoAcesso = new ConcurrentHashMap<>();
     private final Duration inatividade;
 
+    //carrega o tempo máximo de inatividade da sessão.
     public SessaoService(@Value("${sessao.inatividade-minutos}") long inatividadeMinutos) {
         this.inatividade = Duration.ofMinutes(inatividadeMinutos);
     }
 
+    //cria uma nova sessão e remove as que já expiraram.
     public String iniciar() {
         Instant agora = Instant.now();
         ultimoAcesso.values().removeIf(acesso -> expirou(acesso, agora));
@@ -28,6 +30,7 @@ public class SessaoService {
         return sessao;
     }
 
+    //atualiza o último acesso da sessão, retornando false se ela expirou.
     public boolean renovar(String sessao) {
         if (sessao == null) return false;
 
@@ -43,11 +46,13 @@ public class SessaoService {
         return true;
     }
 
+    //remove a sessão, encerrando o acesso do token.
     public void encerrar(String sessao) {
         if (sessao == null) return;
         ultimoAcesso.remove(sessao);
     }
 
+    //verifica se passou o tempo de inatividade desde o último acesso.
     private boolean expirou(Instant acesso, Instant agora) {
         return Duration.between(acesso, agora).compareTo(inatividade) > 0;
     }

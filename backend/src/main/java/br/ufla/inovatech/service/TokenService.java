@@ -24,6 +24,7 @@ public class TokenService {
     private final Duration expiracao;
     private final SessaoService sessaoService;
 
+    //carrega a chave secreta e o tempo de expiração do token.
     public TokenService(
             @Value("${jwt.secret}") String chaveSecreta,
             @Value("${jwt.expiracao-minutos}") long expiracaoMinutos,
@@ -38,6 +39,7 @@ public class TokenService {
         this.sessaoService = sessaoService;
     }
 
+    //gera o token assinado com o id e o perfil do usuário.
     public String gerarToken(Integer id, String perfil) {
         if (id == null) {
             throw new IllegalArgumentException("O id do usuário é obrigatório.");
@@ -59,6 +61,7 @@ public class TokenService {
                 .compact();
     }
 
+    //valida o token e retorna o id e o perfil do usuário.
     public UsuarioTokenDTO extrairUsuario(String token) {
         Claims claims = validar(token);
 
@@ -74,15 +77,17 @@ public class TokenService {
         }
     }
 
-    /** Atalho para obter só o perfil do usuário a partir do token (ex.: "ADMINISTRADOR"). */
+    //retorna só o perfil do usuário a partir do token.
     public String extrairPerfil(String token) {
         return extrairUsuario(token).perfil();
     }
 
+    //encerra a sessão vinculada ao token.
     public void encerrarSessao(String token) {
         sessaoService.encerrar(validar(token).getId());
     }
 
+    //confere a assinatura, a validade e a sessão do token.
     private Claims validar(String token) {
         if (token == null || token.isBlank()) {
             throw new TokenInvalidoException("Token não informado.");
@@ -111,6 +116,7 @@ public class TokenService {
         return claims;
     }
 
+    //informa se o token é válido sem lançar exceção.
     public boolean tokenValido(String token) {
         try {
             validar(token);

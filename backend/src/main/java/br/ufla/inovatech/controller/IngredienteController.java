@@ -18,11 +18,13 @@ public class IngredienteController {
     private final IngredienteService ingredienteService;
     private final UsuarioService usuarioService;
 
+    //recebe os serviços usados pelas rotas de ingrediente.
     public IngredienteController(IngredienteService ingredienteService, UsuarioService usuarioService) {
         this.ingredienteService = ingredienteService;
         this.usuarioService = usuarioService;
     }
 
+    //cadastra um novo ingrediente no estoque, apenas para administrador.
     @PostMapping("/cadastro")
     public ResponseEntity<LerResponse> cadastrar(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -34,6 +36,7 @@ public class IngredienteController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ingredienteService.cadastrar(request));
     }
 
+    //exclui um ingrediente que não esteja em nenhum prato, apenas para administrador.
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> excluir(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -47,6 +50,7 @@ public class IngredienteController {
                 : ResponseEntity.notFound().build();
     }
 
+    //consulta os dados de um ingrediente específico, apenas para administrador.
     @GetMapping("/{id}")
     public ResponseEntity<LerResponse> consultarPorId(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -61,6 +65,7 @@ public class IngredienteController {
                 : ResponseEntity.notFound().build();
     }
 
+    //atualiza os dados e a quantidade em estoque de um ingrediente, apenas para administrador.
     @PutMapping("/{id}")
     public ResponseEntity<LerResponse> atualizar(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -73,6 +78,7 @@ public class IngredienteController {
         return ResponseEntity.ok(ingredienteService.atualizar(id, request));
     }
 
+    //lista todos os ingredientes com a quantidade em estoque, apenas para administrador.
     @GetMapping
     public ResponseEntity<List<LerResponse>> consultarTodos(
             @RequestHeader(value = "Authorization", required = false) String authorization){

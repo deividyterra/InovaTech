@@ -25,12 +25,14 @@ public class IngredienteAPICasoTeste extends BaseTeste {
     private static final String caminho = "/ingrediente";
     private static final String nomePrato = "Prato Teste Ingrediente Vinculado";
 
+    //remove do banco ingredientes com o mesmo nome e seus vínculos antes do teste.
     public void limpar(Ingrediente ingrediente){
         DbUtils.executar("DELETE FROM public.prato_ingrediente WHERE id_ingrediente IN "
                 + "(SELECT id_ingrediente FROM public.ingrediente WHERE nome = ?)", ingrediente.getNome());
         cleanBefore(ingrediente,"nome",ingrediente.getNome());
     }
 
+    //remove o prato do teste antes de limpar as demais entidades.
     @Override
     @AfterEach
     public void TearDown(){
@@ -38,10 +40,12 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         super.TearDown();
     }
 
+    //faz um GET autenticado como administrador.
     private Response consultar(String path){
         return given().when().get(path).then().extract().response();
     }
 
+    //consulta a listagem de ingredientes usando o token informado.
     private Response consultarSemPermissao(String token){
         return given().config(RestAssured.config()
                         .headerConfig(HeaderConfig.headerConfig().overwriteHeadersWithName("Authorization")))
@@ -50,6 +54,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
                 .then().extract().response();
     }
 
+    //busca direto no banco a quantidade em estoque do ingrediente.
     private BigDecimal quantidadeNoBanco(Ingrediente ingrediente){
         Object quantidade = DbUtils.buscarValor("SELECT quantidade_estoque FROM public.ingrediente"
                 + " WHERE id_ingrediente = ?", ingrediente.getId());
@@ -57,6 +62,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         return (BigDecimal) quantidade;
     }
 
+    //testa o cadastro, consulta, listagem, edição e exclusão de um ingrediente.
     @Test
     public void ingredienteFluxoSimples(){
         Response response;
@@ -107,6 +113,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(404,response.statusCode(),"Ingrediente removido continua disponível para consulta");
     }
 
+    //testa se o ingrediente é cadastrado com estoque zero mesmo informando outra quantidade.
     @Test
     public void cadastroQuantidadeInicialZero(){
         Response response;
@@ -124,6 +131,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
                 "Ingrediente cadastrado com quantidade em estoque diferente de zero");
     }
 
+    //testa o cadastro sem nome e sem unidade de medida.
     @Test
     public void cadastroCamposObrigatorios(){
         Response response;
@@ -143,6 +151,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Erro na validação de obrigatoriedade do campo unidade de medida");
     }
 
+    //testa o cadastro com uma unidade de medida que não existe.
     @Test
     public void cadastroUnidadeMedidaInvalida(){
         Response response;
@@ -156,6 +165,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Ingrediente cadastrado com unidade de medida inválida");
     }
 
+    //testa o cadastro de dois ingredientes com o mesmo nome.
     @Test
     public void cadastroUnicidadeNome(){
         Response response;
@@ -175,6 +185,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de nome do ingrediente");
     }
 
+    //testa a edição mantendo o nome e usando o nome de outro ingrediente.
     @Test
     public void edicaoUnicidadeNome(){
         Response response;
@@ -204,6 +215,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Ingrediente editado com o nome de outro ingrediente já cadastrado");
     }
 
+    //testa a edição com quantidade negativa e sem quantidade.
     @Test
     public void edicaoQuantidadeInvalida(){
         Response response;
@@ -230,6 +242,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
                 "Quantidade em estoque alterada após tentativas inválidas");
     }
 
+    //testa que o ingrediente usado em um prato não pode ser excluído.
     @Test
     public void exclusaoIngredienteVinculadoPrato(){
         Response response;
@@ -262,6 +275,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(204,response.statusCode(),"Não foi possível apagar o ingrediente sem vínculos");
     }
 
+    //testa consulta, edição e exclusão de um ingrediente inexistente.
     @Test
     public void edicaoRemocaoIngredienteInexistente(){
         Response response;
@@ -285,6 +299,7 @@ public class IngredienteAPICasoTeste extends BaseTeste {
         assertEquals(404,response.statusCode(),"Ingrediente inexistente foi removido");
     }
 
+    //testa o acesso às rotas de ingrediente sem token e sem ser administrador.
     @Test
     public void acessoSemPermissao(){
         Response response;

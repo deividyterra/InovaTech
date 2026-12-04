@@ -20,6 +20,7 @@ public record CadastroRequest(
         )
         String unidadeMedida
 ) {
+    //limpa o nome e padroniza a unidade de medida em maiúsculas.
     public CadastroRequest {
         nome = Sanitizer.texto(nome);
         unidadeMedida = unidadeMedida == null ? null : unidadeMedida.trim().toUpperCase();

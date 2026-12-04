@@ -27,10 +27,12 @@ public class PratoAPICasoTeste extends BaseTeste {
     private static final String caminho = "/prato";
     private final List<Integer> ingredientesCriados = new ArrayList<>();
 
+    //remove do banco pratos com o mesmo nome antes do teste.
     public void limpar(Prato prato){
         cleanBefore(prato,"nome",prato.getNome());
     }
 
+    //cria um ingrediente direto no banco com 1000 g em estoque.
     private Integer criarIngrediente(String nome){
         DbUtils.executar("DELETE FROM public.prato_ingrediente WHERE id_ingrediente IN "
                 + "(SELECT id_ingrediente FROM public.ingrediente WHERE nome = ?)", nome);
@@ -43,6 +45,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         return ((Number) id).intValue();
     }
 
+    //remove as entidades e os ingredientes criados no teste.
     @Override
     @AfterEach
     public void TearDown(){
@@ -54,18 +57,50 @@ public class PratoAPICasoTeste extends BaseTeste {
         ingredientesCriados.clear();
     }
 
+    //faz um GET autenticado como administrador.
     private Response consultar(String path){
         return given().when().get(path).then().extract().response();
     }
 
-    private Response consultarSemPermissao(String token){
+    //faz um GET usando o token informado no lugar do administrador.
+    private Response consultarComo(String token, String path){
         return given().config(RestAssured.config()
                         .headerConfig(HeaderConfig.headerConfig().overwriteHeadersWithName("Authorization")))
                 .header("Authorization", token)
-                .when().get(caminho)
+                .when().get(path)
                 .then().extract().response();
     }
 
+    //consulta a listagem de pratos usando o token informado.
+    private Response consultarSemPermissao(String token){
+        return consultarComo(token, caminho);
+    }
+
+    //altera a quantidade em estoque de um ingrediente direto no banco.
+    private void atualizarEstoque(Integer idIngrediente, String quantidade){
+        DbUtils.executar("UPDATE public.ingrediente SET quantidade_estoque = ? WHERE id_ingrediente = ?",
+                new BigDecimal(quantidade), idIngrediente);
+    }
+
+    //cadastra um garçom e retorna o token dele.
+    private String criarGarcom(){
+        Response response;
+        Usuario usuario;
+
+        usuario = new Usuario(getPayload("cadastro.json"));
+        cleanBefore(usuario,"cpf",usuario.getCpf());
+        cleanBefore(usuario,"login_usuario",usuario.getNomeUsuario());
+        cleanBefore(usuario,"email",usuario.getEmail());
+        response = fillFormAndGet(usuario,"/usuario/cadastro");
+        assertEquals(200,response.statusCode(),"Não foi possível criar o garçom necessário para o teste");
+        Object id = DbUtils.buscarValor("SELECT " + usuario.colunaId() + " FROM public." + usuario.tabela()
+                + " WHERE cpf = ?", usuario.getCpf());
+        assertNotNull(id,"Usuário cadastrado não encontrado no banco");
+        usuario.setId(((Number) id).intValue());
+        return response.jsonPath().getString("token");
+    }
+
+    //testa o cadastro, consulta, listagem, edição e exclusão de um prato.
     @Test
     public void pratoFluxoSimples(){
         Response response;
@@ -136,6 +171,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(404,response.statusCode(),"Prato removido continua disponível para consulta");
     }
 
+    //testa o cadastro sem nome, sem preço e sem ingredientes.
     @Test
     public void cadastroCamposObrigatorios(){
         Response response;
@@ -172,6 +208,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Prato cadastrado com ingrediente sem quantidade");
     }
 
+    //testa o cadastro com preço zerado e negativo.
     @Test
     public void cadastroPrecoInvalido(){
         Response response;
@@ -195,6 +232,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Prato cadastrado com preço negativo");
     }
 
+    //testa o cadastro com ingrediente inexistente e repetido.
     @Test
     public void cadastroIngredienteInvalido(){
         Response response;
@@ -219,6 +257,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Prato cadastrado com ingrediente repetido");
     }
 
+    //testa o cadastro de dois pratos com o mesmo nome.
     @Test
     public void cadastroUnicidadeNome(){
         Response response;
@@ -241,6 +280,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de nome do prato");
     }
 
+    //testa a edição mantendo o nome e usando o nome de outro prato.
     @Test
     public void edicaoUnicidadeNome(){
         Response response;
@@ -274,6 +314,7 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(400,response.statusCode(),"Prato editado com o nome de outro prato já cadastrado");
     }
 
+    //testa consulta, edição e exclusão de um prato inexistente.
     @Test
     public void edicaoRemocaoPratoInexistente(){
         Response response;
@@ -300,10 +341,10 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(404,response.statusCode(),"Prato inexistente foi removido");
     }
 
+    //testa o acesso às rotas de prato sem token e sem ser administrador.
     @Test
     public void acessoSemPermissao(){
         Response response;
-        Usuario usuario;
         String token;
 
         LOGGER.info("Tenta consultar os pratos sem token e aguarda o erro");
@@ -311,21 +352,89 @@ public class PratoAPICasoTeste extends BaseTeste {
         assertEquals(401,response.statusCode(),"Pratos consultados sem autenticação");
 
         LOGGER.info("Cria as entidades necessárias para o teste");
-        usuario = new Usuario(getPayload("cadastro.json"));
-        cleanBefore(usuario,"cpf",usuario.getCpf());
-        cleanBefore(usuario,"login_usuario",usuario.getNomeUsuario());
-        cleanBefore(usuario,"email",usuario.getEmail());
-        response = fillFormAndGet(usuario,"/usuario/cadastro");
-        assertEquals(200,response.statusCode(),"Não foi possível criar a entidade necessária para o teste");
-        token = response.jsonPath().getString("token");
-        Object id = DbUtils.buscarValor("SELECT " + usuario.colunaId() + " FROM public." + usuario.tabela()
-                + " WHERE cpf = ?", usuario.getCpf());
-        assertNotNull(id,"Usuário cadastrado não encontrado no banco");
-        usuario.setId(((Number) id).intValue());
+        token = criarGarcom();
 
         LOGGER.info("Tenta consultar os pratos com um usuário que não é administrador e aguarda o erro");
         response = consultarSemPermissao("Bearer " + token);
         assertEquals(403,response.statusCode(),"Usuário sem perfil de administrador consultou os pratos");
+    }
+
+    //testa o menu visto por um garçom, com pratos disponíveis e indisponíveis.
+    @Test
+    public void consultarMenu(){
+        Response response;
+        Prato disponivel;
+        Prato indisponivel;
+        Integer arroz;
+        Integer camarao;
+        String token;
+        List<Integer> vinculados;
+
+        LOGGER.info("Cria as entidades necessárias para o teste");
+        arroz = criarIngrediente("Ingrediente Teste Arroz");
+        camarao = criarIngrediente("Ingrediente Teste Camarao");
+        atualizarEstoque(camarao,"300");
+
+        disponivel = new Prato(getPayload("prato.json"));
+        limpar(disponivel);
+        disponivel.adicionarIngrediente(arroz,1000);
+        response = fillFormAndGet(disponivel,caminho + "/cadastro");
+        assertEquals(201,response.statusCode(),"Não foi possível cadastrar a entidade necessária para o teste");
+
+        indisponivel = new Prato(getPayload("prato.json"));
+        indisponivel.setNome("Prato Teste Indisponivel");
+        limpar(indisponivel);
+        indisponivel.adicionarIngrediente(arroz,100);
+        indisponivel.adicionarIngrediente(camarao,500);
+        response = fillFormAndGet(indisponivel,caminho + "/cadastro");
+        assertEquals(201,response.statusCode(),"Não foi possível cadastrar a segunda entidade necessária para o teste");
+
+        token = criarGarcom();
+
+        LOGGER.info("Consulta o menu com um garçom e valida os pratos listados com o preço");
+        response = consultarComo("Bearer " + token,caminho + "/menu");
+        assertEquals(200,response.statusCode(),"Garçom não conseguiu consultar o menu");
+        assertTrue(response.jsonPath().getList("id",Integer.class).containsAll(List.of(disponivel.getId(),indisponivel.getId())),
+                "Pratos cadastrados não estão no menu");
+        assertEquals(0,new BigDecimal("39.90").compareTo(new BigDecimal(
+                response.jsonPath().getString("find { it.id == " + disponivel.getId() + " }.preco"))),
+                "Preço do prato divergente no menu");
+
+        LOGGER.info("Valida que o prato com estoque igual ao necessário está disponível");
+        assertTrue(response.jsonPath().getBoolean("find { it.id == " + disponivel.getId() + " }.disponivel"),
+                "Prato com estoque suficiente marcado como indisponível");
+
+        LOGGER.info("Valida que o prato com ingrediente abaixo do necessário está indisponível");
+        assertFalse(response.jsonPath().getBoolean("find { it.id == " + indisponivel.getId() + " }.disponivel"),
+                "Prato com estoque insuficiente marcado como disponível");
+
+        LOGGER.info("Consulta o prato selecionado no menu e valida os ingredientes exibidos");
+        response = consultarComo("Bearer " + token,caminho + "/menu/" + indisponivel.getId());
+        assertEquals(200,response.statusCode(),"Garçom não conseguiu consultar o prato no menu");
+        assertFalse(response.jsonPath().getBoolean("disponivel"),"Prato com estoque insuficiente marcado como disponível");
+        vinculados = response.jsonPath().getList("ingredientes.idIngrediente",Integer.class);
+        assertEquals(2,vinculados.size(),"Quantidade de ingredientes exibidos divergente");
+        assertTrue(vinculados.containsAll(List.of(arroz,camarao)),"Ingredientes exibidos divergentes");
+
+        LOGGER.info("Repõe o estoque e valida que o prato volta a ficar disponível");
+        atualizarEstoque(camarao,"500");
+        response = consultarComo("Bearer " + token,caminho + "/menu/" + indisponivel.getId());
+        assertEquals(200,response.statusCode(),"Garçom não conseguiu consultar o prato no menu");
+        assertTrue(response.jsonPath().getBoolean("disponivel"),"Prato continua indisponível após a reposição do estoque");
+    }
+
+    //testa o menu sem token e a consulta de um prato inexistente.
+    @Test
+    public void consultarMenuSemAutenticacaoOuPratoInexistente(){
+        Response response;
+
+        LOGGER.info("Tenta consultar o menu sem token e aguarda o erro");
+        response = consultarComo("",caminho + "/menu");
+        assertEquals(401,response.statusCode(),"Menu consultado sem autenticação");
+
+        LOGGER.info("Tenta consultar um prato inexistente no menu e aguarda o erro");
+        response = consultar(caminho + "/menu/" + Integer.MAX_VALUE);
+        assertEquals(404,response.statusCode(),"Prato inexistente retornado no menu");
     }
 
 }

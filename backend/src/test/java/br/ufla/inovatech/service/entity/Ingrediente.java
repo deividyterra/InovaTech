@@ -13,6 +13,7 @@ public class Ingrediente extends EntidadeTestes {
     private String unidadeMedida;
     private BigDecimal quantidadeEstoque;
 
+    //cria o ingrediente de teste a partir de um payload json.
     public Ingrediente(File data) {
         super();
         try {
@@ -22,26 +23,32 @@ public class Ingrediente extends EntidadeTestes {
         }
     }
 
+    //retorna o nome do ingrediente.
     public String getNome() {
         return nome;
     }
 
+    //altera o nome do ingrediente.
     public void setNome(String nome) {
         this.nome = nome;
     }
 
+    //retorna a unidade de medida do ingrediente.
     public String getUnidadeMedida() {
         return unidadeMedida;
     }
 
+    //altera a unidade de medida do ingrediente.
     public void setUnidadeMedida(String unidadeMedida) {
         this.unidadeMedida = unidadeMedida;
     }
 
+    //retorna a quantidade do ingrediente em estoque.
     public BigDecimal getQuantidadeEstoque() {
         return quantidadeEstoque;
     }
 
+    //altera a quantidade do ingrediente em estoque.
     public void setQuantidadeEstoque(BigDecimal quantidadeEstoque) {
         this.quantidadeEstoque = quantidadeEstoque;
     }

@@ -2,9 +2,10 @@ package br.ufla.inovatech.service;
 
 public final class Sanitizer {
 
+    //impede criar instâncias da classe utilitária.
     private Sanitizer() {}
 
-    /** Remove espaços extras e caracteres de controle. */
+    //remove tags, caracteres de controle e espaços extras do texto.
     public static String texto(String valor) {
         if (valor == null) return null;
         return valor
@@ -14,13 +15,13 @@ public final class Sanitizer {
                 .replaceAll("\\s+", " ");
     }
 
-    /** E-mail sem espaços e em minúsculas. */
+    //deixa o e-mail sem espaços e em minúsculas.
     public static String email(String valor) {
         if (valor == null) return null;
         return valor.trim().toLowerCase();
     }
 
-    /** CPF só com números (remove pontos e traço). */
+    //deixa o cpf só com números, removendo pontos e traço.
     public static String cpf(String valor) {
         if (valor == null) return null;
         return valor.replaceAll("\\D", "");
@@ -33,11 +34,7 @@ public final class Sanitizer {
     private static final java.util.regex.Pattern FORMATO_JWT =
             java.util.regex.Pattern.compile("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$");
 
-    /**
-     * Limpa o token JWT recebido (ex.: do cabeçalho Authorization).
-     * Remove espaços nas pontas e o prefixo "Bearer " (sem diferenciar maiúsculas/minúsculas).
-     * Retorna null se o token estiver vazio, for grande demais ou não tiver o formato de um JWT.
-     */
+    //limpa o token tirando o prefixo Bearer e retorna null se estiver vazio, grande demais ou fora do formato JWT.
     public static String token(String valor) {
         if (valor == null) return null;
 
