@@ -1,9 +1,15 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  atualizarIngrediente,
+  cadastrarIngrediente,
+  excluirIngrediente,
+  listarIngredientes,
+} from "../../services/estoque.api";
 import "./EstoquePage.css";
 
 /* ========================
-   DADOS MOCK (trocar por estoque.api.js)
+   CONSTANTES
 ======================== */
 
 const MENU = [
@@ -20,17 +26,6 @@ const UNIDADES = [
   { value: "L", label: "Litro (L)" },
   { value: "ml", label: "Mililitro (ml)" },
   { value: "un", label: "Unidade (un)" },
-];
-
-const INGREDIENTES_MOCK = [
-  { id: 1, nome: "Cogumelo fresco", unidade: "kg", saldo: 0.8, minimo: 2 },
-  { id: 2, nome: "Arroz arbóreo", unidade: "kg", saldo: 8, minimo: 3 },
-  { id: 3, nome: "Salmão", unidade: "kg", saldo: 4, minimo: 2 },
-  { id: 4, nome: "Folhas verdes", unidade: "kg", saldo: 3, minimo: 1 },
-  { id: 5, nome: "Tomate", unidade: "kg", saldo: 0, minimo: 2 },
-  { id: 6, nome: "Filé mignon", unidade: "kg", saldo: 6.5, minimo: 3 },
-  { id: 7, nome: "Queijo parmesão", unidade: "kg", saldo: 1.2, minimo: 2 },
-  { id: 8, nome: "Azeite extravirgem", unidade: "L", saldo: 5, minimo: 2 },
 ];
 
 const POR_PAGINA = 5;
@@ -108,7 +103,7 @@ function formatarQuantidade(valor, unidade) {
   const num = Number(valor);
   const formatado = Number.isInteger(num)
     ? String(num)
-    : num.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+    : num.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 3 });
   return `${formatado} ${unidade}`;
 }
 
@@ -126,7 +121,10 @@ function parseNumero(texto) {
 export default function EstoquePage() {
   const navigate = useNavigate();
 
-  const [ingredientes, setIngredientes] = useState(INGREDIENTES_MOCK);
+  const [ingredientes, setIngredientes] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+
   const [busca, setBusca] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("todos");
   const [pagina, setPagina] = useState(1);
@@ -145,6 +143,28 @@ export default function EstoquePage() {
     saldo: "",
     minimo: "",
   });
+
+  const carregarEstoque = useCallback(async () => {
+    setCarregando(true);
+    try {
+      const lista = await listarIngredientes();
+      setIngredientes(lista);
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao carregar estoque.",
+        descricao:
+          err.message ||
+          "Não foi possível buscar os ingredientes no servidor. Verifique sua conexão.",
+      });
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarEstoque();
+  }, [carregarEstoque]);
 
   // KPIs calculados dinamicamente
   const totalCadastrados = ingredientes.length;
@@ -199,12 +219,13 @@ export default function EstoquePage() {
     setModalItem({ modo, item });
   }
 
-  function handleSalvarNovo(e) {
+  async function handleSalvarNovo(e) {
     e.preventDefault();
+    if (salvando) return;
 
     const nomeLimpo = form.nome.trim();
-    const saldoNum = parseNumero(form.saldo);
-    const minimoNum = parseNumero(form.minimo);
+    const saldoNum = form.saldo.trim() === "" ? 0 : parseNumero(form.saldo);
+    const minimoNum = form.minimo.trim() === "" ? 0 : parseNumero(form.minimo);
 
     const jaExiste = ingredientes.some(
       (i) => i.nome.toLowerCase() === nomeLimpo.toLowerCase()
@@ -219,35 +240,50 @@ export default function EstoquePage() {
       jaExiste
     ) {
       setModalFeedback({
-  tipo: "erro",
-  titulo: "Erro ao atualizar estoque.",
-  descricao:
-    "Confira se as informações estão coerentes e tente novamente. Se o problema persistir, consulte um técnico.",
-});
+        tipo: "erro",
+        titulo: "Erro ao atualizar estoque.",
+        descricao: jaExiste
+          ? `O ingrediente "${nomeLimpo}" já está cadastrado no estoque.`
+          : "Confira se as informações estão coerentes e tente novamente. Se o problema persistir, consulte um técnico.",
+      });
       return;
     }
 
-    const novo = {
-      id: Date.now(),
-      nome: nomeLimpo,
-      unidade: form.unidade,
-      saldo: saldoNum,
-      minimo: minimoNum,
-    };
+    setSalvando(true);
+    try {
+      const novo = await cadastrarIngrediente({
+        nome: nomeLimpo,
+        unidade: form.unidade,
+        saldo: saldoNum,
+        minimo: minimoNum,
+      });
 
-    setIngredientes((lista) => [novo, ...lista]);
-    setForm(FORM_INICIAL);
-    setPagina(1);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Estoque atualizado com sucesso!",
-      descricao: `O ingrediente "${novo.nome}" foi registrado e a disponibilidade do cardápio foi sincronizada.`,
-    });
+      setIngredientes((lista) =>
+        [...lista, novo].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+      );
+      setForm(FORM_INICIAL);
+      setPagina(1);
+      setModalFeedback({
+        tipo: "sucesso",
+        titulo: "Estoque atualizado com sucesso!",
+        descricao: `O ingrediente "${novo.nome}" foi registrado e a disponibilidade do cardápio foi sincronizada.`,
+      });
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao atualizar estoque.",
+        descricao:
+          err.message ||
+          "Confira se as informações estão coerentes e tente novamente.",
+      });
+    } finally {
+      setSalvando(false);
+    }
   }
 
-  function handleSalvarEdicao(e) {
+  async function handleSalvarEdicao(e) {
     e.preventDefault();
-    if (!modalItem) return;
+    if (!modalItem || salvando) return;
 
     const nomeLimpo = formEdicao.nome.trim();
     const saldoNum = parseNumero(formEdicao.saldo);
@@ -260,81 +296,108 @@ export default function EstoquePage() {
       Number.isNaN(minimoNum) ||
       minimoNum < 0
     ) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Dados inválidos.",
+        descricao:
+          "Verifique o nome, a quantidade atual e o estoque mínimo antes de salvar.",
+      });
+      return;
+    }
+
+    setSalvando(true);
+    try {
+      const atualizado = await atualizarIngrediente(modalItem.item.id, {
+        nome: nomeLimpo,
+        unidade: formEdicao.unidade,
+        saldo: saldoNum,
+        minimo: minimoNum,
+      });
+
+      setIngredientes((lista) =>
+        lista
+          .map((i) => (i.id === atualizado.id ? atualizado : i))
+          .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+      );
       setModalItem(null);
       setModalFeedback({
         tipo: "sucesso",
         titulo: "Estoque atualizado com sucesso!",
+        descricao: `As quantidades de "${atualizado.nome}" foram atualizadas para toda a operação.`,
+      });
+    } catch (err) {
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Erro ao atualizar estoque.",
         descricao:
-            "As informações foram atualizadas, conforme as informações recebidas. Você pode alterar a qualquer momento.",
-    });
-      return;
+          err.message ||
+          "Não foi possível salvar as alterações deste ingrediente.",
+      });
+    } finally {
+      setSalvando(false);
     }
-
-    setIngredientes((lista) =>
-      lista.map((i) =>
-        i.id === modalItem.item.id
-          ? {
-              ...i,
-              nome: nomeLimpo,
-              unidade: formEdicao.unidade,
-              saldo: saldoNum,
-              minimo: minimoNum,
-            }
-          : i
-      )
-    );
-    setModalItem(null);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Estoque atualizado com sucesso!",
-      descricao: `As quantidades de "${nomeLimpo}" foram atualizadas para toda a operação.`,
-    });
   }
 
-  function handleConfirmarExclusao() {
-    if (!modalItem) return;
+  async function handleConfirmarExclusao() {
+    if (!modalItem || salvando) return;
     const removido = modalItem.item;
-    setIngredientes((lista) => lista.filter((i) => i.id !== removido.id));
-    setModalItem(null);
-    setModalFeedback({
-      tipo: "sucesso",
-      titulo: "Ingrediente removido do estoque!",
-      descricao: `"${removido.nome}" foi excluído da lista de insumos da cozinha.`,
-    });
+
+    setSalvando(true);
+    try {
+      await excluirIngrediente(removido.id);
+      setIngredientes((lista) => lista.filter((i) => i.id !== removido.id));
+      setModalItem(null);
+      setModalFeedback({
+        tipo: "sucesso",
+        titulo: "Ingrediente removido do estoque!",
+        descricao: `"${removido.nome}" foi excluído da lista de insumos da cozinha.`,
+      });
+    } catch (err) {
+      setModalItem(null);
+      setModalFeedback({
+        tipo: "erro",
+        titulo: "Não foi possível excluir.",
+        descricao:
+          err.message ||
+          "Verifique se o ingrediente está vinculado a algum prato do cardápio.",
+      });
+    } finally {
+      setSalvando(false);
+    }
   }
 
   return (
     <div className="est-layout">
       {/* ===== POP-UP DE FEEDBACK: ESTOQUE ATUALIZADO / FALHA ===== */}
-        {modalFeedback && (
+      {modalFeedback && (
         <div
-            className="est-overlay est-overlay--topo"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => setModalFeedback(null)}
+          className="est-overlay est-overlay--topo"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setModalFeedback(null)}
         >
-            <div
+          <div
             className={`est-popup est-popup--${modalFeedback.tipo}`}
             onClick={(e) => e.stopPropagation()}
-            >
+          >
             <div className="est-popup__corpo">
-                <span className="est-popup__tag">
+              <span className="est-popup__tag">
                 {modalFeedback.tipo === "sucesso" ? "ESTOQUE ATUALIZADO" : "OPS..."}
-                </span>
-                <h3 className="est-popup__titulo">{modalFeedback.titulo}</h3>
-                <p className="est-popup__descricao">{modalFeedback.descricao}</p>
+              </span>
+              <h3 className="est-popup__titulo">{modalFeedback.titulo}</h3>
+              <p className="est-popup__descricao">{modalFeedback.descricao}</p>
             </div>
             <button
-                type="button"
-                className="est-popup__rodape"
-                onClick={() => setModalFeedback(null)}
+              type="button"
+              className="est-popup__rodape"
+              onClick={() => setModalFeedback(null)}
             >
-                <span>Voltar para Estoque</span>
-                <span>→</span>
+              <span>Voltar para Estoque</span>
+              <span>→</span>
             </button>
-            </div>
+          </div>
         </div>
-        )}
+      )}
 
       {/* ===== MODAL CRUD: VISUALIZAR / EDITAR / EXCLUIR INGREDIENTE ===== */}
       {modalItem && (
@@ -342,7 +405,7 @@ export default function EstoquePage() {
           className="est-overlay est-overlay--centro"
           role="dialog"
           aria-modal="true"
-          onClick={() => setModalItem(null)}
+          onClick={() => !salvando && setModalItem(null)}
         >
           <form
             className={`est-modal est-modal--${modalItem.modo}`}
@@ -354,6 +417,7 @@ export default function EstoquePage() {
               type="button"
               className="est-modal__fechar"
               aria-label="Fechar modal"
+              disabled={salvando}
               onClick={() => setModalItem(null)}
             >
               ×
@@ -376,6 +440,7 @@ export default function EstoquePage() {
                     value={formEdicao.nome}
                     onChange={handleEdicaoChange}
                     readOnly={modalItem.modo !== "editar"}
+                    disabled={salvando}
                   />
                   {modalItem.modo === "editar" && <IconeLapis />}
                 </div>
@@ -392,6 +457,7 @@ export default function EstoquePage() {
                           className="est-input est-input--select-lapis"
                           value={formEdicao.unidade}
                           onChange={handleEdicaoChange}
+                          disabled={salvando}
                         >
                           {UNIDADES.map((u) => (
                             <option key={u.value} value={u.value}>
@@ -430,6 +496,7 @@ export default function EstoquePage() {
                     }
                     onChange={handleEdicaoChange}
                     readOnly={modalItem.modo !== "editar"}
+                    disabled={salvando}
                   />
                   {modalItem.modo === "editar" && <IconeLapis />}
                 </div>
@@ -449,6 +516,7 @@ export default function EstoquePage() {
                     }
                     onChange={handleEdicaoChange}
                     readOnly={modalItem.modo !== "editar"}
+                    disabled={salvando}
                   />
                   {modalItem.modo === "editar" && <IconeLapis />}
                 </div>
@@ -494,6 +562,7 @@ export default function EstoquePage() {
                 <button
                   type="button"
                   className="est-modal__btn est-modal__btn--vermelho"
+                  disabled={salvando}
                   onClick={() => setModalItem(null)}
                 >
                   Cancelar
@@ -501,8 +570,9 @@ export default function EstoquePage() {
                 <button
                   type="submit"
                   className="est-modal__btn est-modal__btn--verde"
+                  disabled={salvando}
                 >
-                  Salvar
+                  {salvando ? "Salvando..." : "Salvar"}
                 </button>
               </div>
             )}
@@ -512,6 +582,7 @@ export default function EstoquePage() {
                 <button
                   type="button"
                   className="est-modal__btn est-modal__btn--verde"
+                  disabled={salvando}
                   onClick={() => setModalItem(null)}
                 >
                   Cancelar
@@ -519,9 +590,10 @@ export default function EstoquePage() {
                 <button
                   type="button"
                   className="est-modal__btn est-modal__btn--vermelho"
+                  disabled={salvando}
                   onClick={handleConfirmarExclusao}
                 >
-                  Excluir
+                  {salvando ? "Excluindo..." : "Excluir"}
                 </button>
               </div>
             )}
@@ -578,7 +650,7 @@ export default function EstoquePage() {
           <div className="topbar__right">
             <span className="topbar__sync">
               <i className="topbar__dot" />
-              Sincronizado agora
+              {carregando ? "Sincronizando..." : "Sincronizado agora"}
             </span>
             <div className="topbar__user">
               <strong>Marina Costa</strong>
@@ -659,54 +731,64 @@ export default function EstoquePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visiveis.map((item) => {
-                    const st = calcularStatus(item.saldo, item.minimo);
-                    return (
-                      <tr key={item.id}>
-                        <td>
-                          <strong
-                            className="est-tabela__nome"
-                            onClick={() => abrirModalItem("visualizar", item)}
-                          >
-                            {item.nome}
-                          </strong>
-                        </td>
-                        <td>{formatarQuantidade(item.saldo, item.unidade)}</td>
-                        <td>{formatarQuantidade(item.minimo, item.unidade)}</td>
-                        <td>
-                          <span className={`est-badge est-badge--${st.cor}`}>
-                            {st.label}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="est-acoes">
-                            <button
-                              type="button"
-                              className="est-acao est-acao--editar"
-                              onClick={() => abrirModalItem("editar", item)}
-                            >
-                              Editar
-                            </button>
-                            <span className="est-acoes__sep">/</span>
-                            <button
-                              type="button"
-                              className="est-acao est-acao--excluir"
-                              onClick={() => abrirModalItem("excluir", item)}
-                            >
-                              Excluir
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {visiveis.length === 0 && (
+                  {carregando ? (
                     <tr>
                       <td colSpan="5" className="est-tabela__vazio">
-                        Nenhum ingrediente encontrado.
+                        Carregando ingredientes do estoque...
                       </td>
                     </tr>
+                  ) : (
+                    <>
+                      {visiveis.map((item) => {
+                        const st = calcularStatus(item.saldo, item.minimo);
+                        return (
+                          <tr key={item.id}>
+                            <td>
+                              <strong
+                                className="est-tabela__nome"
+                                onClick={() => abrirModalItem("visualizar", item)}
+                              >
+                                {item.nome}
+                              </strong>
+                            </td>
+                            <td>{formatarQuantidade(item.saldo, item.unidade)}</td>
+                            <td>{formatarQuantidade(item.minimo, item.unidade)}</td>
+                            <td>
+                              <span className={`est-badge est-badge--${st.cor}`}>
+                                {st.label}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="est-acoes">
+                                <button
+                                  type="button"
+                                  className="est-acao est-acao--editar"
+                                  onClick={() => abrirModalItem("editar", item)}
+                                >
+                                  Editar
+                                </button>
+                                <span className="est-acoes__sep">/</span>
+                                <button
+                                  type="button"
+                                  className="est-acao est-acao--excluir"
+                                  onClick={() => abrirModalItem("excluir", item)}
+                                >
+                                  Excluir
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {visiveis.length === 0 && (
+                        <tr>
+                          <td colSpan="5" className="est-tabela__vazio">
+                            Nenhum ingrediente encontrado.
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
                 </tbody>
               </table>
@@ -755,6 +837,7 @@ export default function EstoquePage() {
                   placeholder="Ex.: cogumelo fresco"
                   value={form.nome}
                   onChange={handleChange}
+                  disabled={salvando}
                 />
               </label>
 
@@ -765,6 +848,7 @@ export default function EstoquePage() {
                   className="est-input"
                   value={form.unidade}
                   onChange={handleChange}
+                  disabled={salvando}
                 >
                   {UNIDADES.map((u) => (
                     <option key={u.value} value={u.value}>
@@ -783,6 +867,7 @@ export default function EstoquePage() {
                   placeholder="0,00"
                   value={form.saldo}
                   onChange={handleChange}
+                  disabled={salvando}
                 />
               </label>
 
@@ -795,11 +880,12 @@ export default function EstoquePage() {
                   placeholder="0,00"
                   value={form.minimo}
                   onChange={handleChange}
+                  disabled={salvando}
                 />
               </label>
 
-              <button type="submit" className="est-btn-salvar">
-                Salvar ingrediente
+              <button type="submit" className="est-btn-salvar" disabled={salvando}>
+                {salvando ? "Salvando..." : "Salvar ingrediente"}
               </button>
             </form>
           </div>
