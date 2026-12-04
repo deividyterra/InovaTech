@@ -8,6 +8,7 @@ public class DbUtils {
 
     private static final Properties CONFIG = carregarConfig();
 
+    //lê os dados de conexão do db.properties.
     private static Properties carregarConfig() {
         try (InputStream in = DbUtils.class.getClassLoader().getResourceAsStream("db.properties")) {
             Properties p = new Properties();
@@ -18,6 +19,7 @@ public class DbUtils {
         }
     }
 
+    //abre uma conexão com o banco de testes.
     private static Connection conectar() throws SQLException {
         return DriverManager.getConnection(
                 CONFIG.getProperty("db.url"),
@@ -25,6 +27,7 @@ public class DbUtils {
                 CONFIG.getProperty("db.pass"));
     }
 
+    //executa um comando sql de alteração e retorna as linhas afetadas.
     public static int executar(String sql, Object... params) {
         try (Connection conn = conectar();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -37,6 +40,7 @@ public class DbUtils {
         }
     }
 
+    //executa uma consulta e retorna o primeiro valor encontrado.
     public static Object buscarValor(String sql, Object... params) {
         try (Connection conn = conectar();
              PreparedStatement ps = conn.prepareStatement(sql)) {

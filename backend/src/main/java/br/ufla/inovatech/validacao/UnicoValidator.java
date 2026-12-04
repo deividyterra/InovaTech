@@ -18,11 +18,13 @@ public class UnicoValidator implements ConstraintValidator<Unico, Object> {
 
     private Unico anotacao;
 
+    //guarda a anotação para ler a entidade e o campo.
     @Override
     public void initialize(Unico anotacao) {
         this.anotacao = anotacao;
     }
 
+    //verifica no banco se o valor já existe, ignorando o próprio registro na edição.
     @Override
     public boolean isValid(Object valor, ConstraintValidatorContext context) {
         // Valor vazio é responsabilidade do @NotBlank / @NotNull.
@@ -45,7 +47,7 @@ public class UnicoValidator implements ConstraintValidator<Unico, Object> {
         return query.getSingleResult() == 0;
     }
 
-    /** Lê o {id} da URL da requisição atual (null no cadastro, que não tem id). */
+    //lê o id da url da requisição atual, retornando null no cadastro.
     @SuppressWarnings("unchecked")
     private Integer idDaRequisicao() {
         RequestAttributes atributos = RequestContextHolder.getRequestAttributes();

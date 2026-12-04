@@ -6,33 +6,30 @@ public abstract class EntidadeTestes {
 
     private  Integer id;
 
+    //cria a entidade já com o id informado.
     public EntidadeTestes(Integer id){
         this.id = id;
     }
 
+    //cria a entidade sem id.
     public EntidadeTestes(){}
 
+    //retorna o id da entidade.
     public Integer getId() {
         return id;
     }
 
+    //altera o id da entidade.
     public void setId(Integer id) {
         this.id = id;
     }
 
-    /**
-     * Nome da tabela no banco. Por padrão é o nome simples da classe em minúsculas
-     * (Usuario -> usuario). Sobrescreva se for diferente.
-     * Não é um getter de propósito, para não ir no JSON enviado à API.
-     */
+    //retorna o nome da tabela da entidade, sem ser getter para não ir no json enviado à api.
     public String tabela() {
         return getClass().getSimpleName().toLowerCase(Locale.ROOT);
     }
 
-    /**
-     * Nome da coluna de chave primária. Por padrão "id_" + tabela (usuario -> id_usuario).
-     * Sobrescreva quando não seguir o padrão (ex.: item_pedido usa id_item).
-     */
+    //retorna o nome da chave primária, que por padrão é id_ mais o nome da tabela.
     public String colunaId() {
         return "id_" + tabela();
     }

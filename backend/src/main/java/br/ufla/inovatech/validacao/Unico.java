@@ -20,21 +20,24 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Unico {
 
+    //mensagem de erro quando o valor já existe.
     String message() default "Valor já cadastrado";
 
+    //grupos de validação exigidos pelo bean validation.
     Class<?>[] groups() default {};
 
+    //payload exigido pelo bean validation.
     Class<? extends Payload>[] payload() default {};
 
-    /** Entidade JPA onde o valor será procurado. */
+    //entidade JPA onde o valor será procurado.
     Class<?> entidade();
 
-    /** Nome do atributo na entidade (nome do campo Java, não da coluna). */
+    //nome do atributo na entidade, não da coluna no banco.
     String campo();
 
-    /** Nome do atributo de id na entidade. */
+    //nome do atributo de id na entidade.
     String campoId() default "id";
 
-    /** Nome da variável de caminho que contém o id do registro sendo editado. */
+    //nome da variável da url que contém o id do registro sendo editado.
     String variavelCaminho() default "id";
 }

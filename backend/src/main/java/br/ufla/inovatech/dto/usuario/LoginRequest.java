@@ -11,6 +11,7 @@ public record LoginRequest(
         @NotBlank
         String senha
 ) {
+    //limpa o nome de usuário recebido no login.
     public LoginRequest{
         nomeUsuario = Sanitizer.texto(nomeUsuario);
     }

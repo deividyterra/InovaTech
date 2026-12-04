@@ -1,0 +1,105 @@
+package br.ufla.inovatech.model;
+
+import jakarta.persistence.*;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "solicitacao_edicao")
+public class SolicitacaoEdicao {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_solicitacao")
+    private Integer id;
+    @ManyToOne
+    @JoinColumn(name = "id_pedido")
+    private Pedido pedido;
+    @ManyToOne
+    @JoinColumn(name = "id_garcom")
+    private Usuario garcom;
+    @ManyToOne
+    @JoinColumn(name = "id_gestor")
+    private Usuario gestor;
+    private String descricao;
+    private String status;
+    @Column(name = "criada_em")
+    private LocalDateTime criadaEm;
+    @Column(name = "respondida_em")
+    private LocalDateTime respondidaEm;
+
+    //retorna o id da solicitação.
+    public Integer getId() {
+        return id;
+    }
+
+    //retorna o pedido que o garçom quer alterar.
+    public Pedido getPedido() {
+        return pedido;
+    }
+
+    //altera o pedido que o garçom quer alterar.
+    public void setPedido(Pedido pedido) {
+        this.pedido = pedido;
+    }
+
+    //retorna o garçom que pediu a alteração.
+    public Usuario getGarcom() {
+        return garcom;
+    }
+
+    //altera o garçom que pediu a alteração.
+    public void setGarcom(Usuario garcom) {
+        this.garcom = garcom;
+    }
+
+    //retorna o gestor de pedidos que respondeu a solicitação.
+    public Usuario getGestor() {
+        return gestor;
+    }
+
+    //altera o gestor de pedidos que respondeu a solicitação.
+    public void setGestor(Usuario gestor) {
+        this.gestor = gestor;
+    }
+
+    //retorna a alteração pedida pelo garçom.
+    public String getDescricao() {
+        return descricao;
+    }
+
+    //altera a alteração pedida pelo garçom.
+    public void setDescricao(String descricao) {
+        this.descricao = descricao;
+    }
+
+    //retorna a situação da solicitação.
+    public String getStatus() {
+        return status;
+    }
+
+    //altera a situação da solicitação.
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    //retorna a data de envio da solicitação.
+    public LocalDateTime getCriadaEm() {
+        return criadaEm;
+    }
+
+    //altera a data de envio da solicitação.
+    public void setCriadaEm(LocalDateTime criadaEm) {
+        this.criadaEm = criadaEm;
+    }
+
+    //retorna a data de resposta da solicitação.
+    public LocalDateTime getRespondidaEm() {
+        return respondidaEm;
+    }
+
+    //altera a data de resposta da solicitação.
+    public void setRespondidaEm(LocalDateTime respondidaEm) {
+        this.respondidaEm = respondidaEm;
+    }
+}

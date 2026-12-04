@@ -25,6 +25,7 @@ public abstract class BaseTeste {
     private static final Logger LOGGER = Logger.getLogger(BaseTeste.class.getName());
     private static Set<EntidadeTestes> cleanEntity;
 
+    //faz o login como administrador e configura o token usado em todas as requisições.
     @BeforeAll
     public static void setup(){
         Response tempResponse;
@@ -32,6 +33,7 @@ public abstract class BaseTeste {
         LOGGER.info("\n******************************\nSetup inicial\n******************************");
 
         // URL da API do InovaTech. Para outra porta/host: mvn test -Dapi.url=http://localhost:8091
+        RestAssured.reset();
         RestAssured.baseURI = System.getProperty("api.url", "http://localhost:8080");
         tempResponse = fillFormAuthAndGet(getPayload("login.json"),"/usuario/login");
         assertEquals(200,tempResponse.getStatusCode(),"Usuário não foi logado");
@@ -42,6 +44,7 @@ public abstract class BaseTeste {
         cleanEntity = new LinkedHashSet<>();
     }
 
+    //envia um PUT com a entidade e a guarda para limpeza se der certo.
     public Response putAndGet(EntidadeTestes data, String path){
         Response tempResponse;
 
@@ -53,6 +56,7 @@ public abstract class BaseTeste {
         return tempResponse;
     }
 
+    //envia um DELETE da entidade e a tira da lista de limpeza se der certo.
     public Response delete(EntidadeTestes data, String path){
         Response tempResponse;
 
@@ -68,6 +72,7 @@ public abstract class BaseTeste {
         return tempResponse;
     }
 
+    //envia um POST com o payload, usado no login.
     public static Response fillFormAuthAndGet(File data, String path){
         Response tempResponse;
 
@@ -76,6 +81,7 @@ public abstract class BaseTeste {
         return tempResponse;
     }
 
+    //envia um POST com a entidade, guardando o id retornado para a limpeza.
     public static Response fillFormAndGet(EntidadeTestes data, String path){
         Response tempResponse;
 
@@ -94,6 +100,7 @@ public abstract class BaseTeste {
         return tempResponse;
     }
 
+    //apaga do banco os registros com o valor informado antes do teste.
     public static void cleanBefore(EntidadeTestes testEntity, String field, String content){
         int rows;
         String tableName = testEntity.tabela();
@@ -108,8 +115,9 @@ public abstract class BaseTeste {
         }
     }
 
+    //apaga do banco as entidades criadas durante o teste.
     @AfterEach
-    public void cleanAfter() {
+    public void TearDown() {
         LOGGER.info("Executando a limpeza das entidades utilizadas no teste");
 
         for (EntidadeTestes e : cleanEntity) {
@@ -124,6 +132,7 @@ public abstract class BaseTeste {
         cleanEntity.clear();
     }
 
+    //carrega um arquivo de payload da pasta de recursos de teste.
     public static File getPayload(String name){
         String caminho = "payload/" + name;
 
