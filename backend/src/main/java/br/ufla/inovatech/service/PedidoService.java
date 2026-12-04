@@ -3,6 +3,7 @@ package br.ufla.inovatech.service;
 import br.ufla.inovatech.dto.UsuarioTokenDTO;
 import br.ufla.inovatech.dto.pedido.AtualizaStatusItemRequest;
 import br.ufla.inovatech.dto.pedido.ColunaKanbanResponse;
+import br.ufla.inovatech.dto.pedido.CriarPedidoRequest;
 import br.ufla.inovatech.dto.pedido.ItemEntregueResponse;
 import br.ufla.inovatech.dto.pedido.ItemKanbanResponse;
 import br.ufla.inovatech.dto.pedido.ItemStatusResponse;
@@ -15,11 +16,13 @@ import br.ufla.inovatech.model.HistoricoStatus;
 import br.ufla.inovatech.model.ItemPedido;
 import br.ufla.inovatech.model.Pagamento;
 import br.ufla.inovatech.model.Pedido;
+import br.ufla.inovatech.model.Prato;
 import br.ufla.inovatech.model.SolicitacaoEdicao;
 import br.ufla.inovatech.repository.HistoricoStatusRepository;
 import br.ufla.inovatech.repository.ItemPedidoRepository;
 import br.ufla.inovatech.repository.PagamentoRepository;
 import br.ufla.inovatech.repository.PedidoRepository;
+import br.ufla.inovatech.repository.PratoRepository;
 import br.ufla.inovatech.repository.SolicitacaoEdicaoRepository;
 import br.ufla.inovatech.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,29 +46,36 @@ public class PedidoService {
 
     private static final List<String> COLUNAS_KANBAN = List.of("AGUARDANDO_CONFIRMACAO", "EM_PREPARO", "PRONTO", "ENTREGUE");
 
-    private PedidoRepository pedidoRepository;
-    private ItemPedidoRepository itemPedidoRepository;
-    private SolicitacaoEdicaoRepository solicitacaoEdicaoRepository;
-    private HistoricoStatusRepository historicoStatusRepository;
-    private PagamentoRepository pagamentoRepository;
-    private UsuarioRepository usuarioRepository;
-    private NotificacaoService notificacaoService;
-    private TokenService tokenService;
-    private ApplicationEventPublisher eventos;
-    private Duration tempoConfirmacao;
+    private final PedidoRepository pedidoRepository;
+    private final ItemPedidoRepository itemPedidoRepository;
+    private final SolicitacaoEdicaoRepository solicitacaoEdicaoRepository;
+    private final HistoricoStatusRepository historicoStatusRepository;
+    private final PagamentoRepository pagamentoRepository;
+    private final PratoRepository pratoRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final NotificacaoService notificacaoService;
+    private final TokenService tokenService;
+    private final ApplicationEventPublisher eventos;
+    private final Duration tempoConfirmacao;
 
     //recebe os repositórios e serviços usados no fluxo dos pedidos e o Tempo de Confirmação configurado.
-    public PedidoService(PedidoRepository pedidoRepository,ItemPedidoRepository itemPedidoRepository,
-                         SolicitacaoEdicaoRepository solicitacaoEdicaoRepository,HistoricoStatusRepository historicoStatusRepository,
+    public PedidoService(PedidoRepository pedidoRepository,
+                         ItemPedidoRepository itemPedidoRepository,
+                         SolicitacaoEdicaoRepository solicitacaoEdicaoRepository,
+                         HistoricoStatusRepository historicoStatusRepository,
                          PagamentoRepository pagamentoRepository,
-                         UsuarioRepository usuarioRepository,NotificacaoService notificacaoService,TokenService tokenService,
+                         PratoRepository pratoRepository,
+                         UsuarioRepository usuarioRepository,
+                         NotificacaoService notificacaoService,
+                         TokenService tokenService,
                          ApplicationEventPublisher eventos,
-                         @Value("${pedido.tempo-confirmacao-minutos}") long tempoConfirmacaoMinutos){
+                         @Value("${pedido.tempo-confirmacao-minutos}") long tempoConfirmacaoMinutos) {
         this.pedidoRepository = pedidoRepository;
         this.itemPedidoRepository = itemPedidoRepository;
         this.solicitacaoEdicaoRepository = solicitacaoEdicaoRepository;
         this.historicoStatusRepository = historicoStatusRepository;
         this.pagamentoRepository = pagamentoRepository;
+        this.pratoRepository = pratoRepository;
         this.usuarioRepository = usuarioRepository;
         this.notificacaoService = notificacaoService;
         this.tokenService = tokenService;
@@ -74,22 +84,61 @@ public class PedidoService {
     }
 
     //valida o token e se o perfil do usuário está entre os perfis permitidos na rota.
-    public HttpStatus validarPerfil(String token, String... perfis){
+    public HttpStatus validarPerfil(String token, String... perfis) {
         if (!tokenService.tokenValido(token)) return HttpStatus.UNAUTHORIZED;
         if (!List.of(perfis).contains(tokenService.extrairPerfil(token))) return HttpStatus.FORBIDDEN;
         return HttpStatus.OK;
     }
 
+    //registra um novo pedido criado pelo garçom e seus respectivos itens.
+    @Transactional
+    public PedidoKanbanResponse criarPedido(CriarPedidoRequest request, UsuarioTokenDTO garcom) {
+        LocalDateTime agora = LocalDateTime.now();
+
+        Pedido pedido = new Pedido();
+        pedido.setGarcom(usuarioRepository.getReferenceById(garcom.id()));
+        pedido.setNumeroMesa(request.numeroMesa());
+        pedido.setNomeComanda(request.nomeComanda());
+        pedido.setStatus("AGUARDANDO_CONFIRMACAO");
+        pedido.setCriadoEm(agora);
+        pedido = pedidoRepository.save(pedido);
+
+        for (CriarPedidoRequest.ItemPedidoRequest itemReq : request.itens()) {
+            Prato prato = pratoRepository.findById(itemReq.idPrato())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prato não encontrado"));
+
+            if (Boolean.FALSE.equals(prato.getAtivo())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O prato selecionado está indisponível");
+            }
+
+            ItemPedido item = new ItemPedido();
+            item.setPedido(pedido);
+            item.setPrato(prato);
+            item.setQuantidade(itemReq.quantidade());
+            item.setValorPedido(prato.getPreco().multiply(BigDecimal.valueOf(itemReq.quantidade())));
+            item.setObservacao(itemReq.observacao());
+            item.setStatus("NA_FILA");
+
+            itemPedidoRepository.save(item);
+            pedido.getItens().add(item);
+        }
+
+        registrarHistorico(pedido, null, pedido.getStatus(), garcom.id());
+        eventos.publishEvent(new KanbanAlteradoEvento());
+
+        return paraKanbanResponse(pedido, agora);
+    }
+
     //monta o kanban com uma coluna por status, sem os pedidos encerrados e com os de maior espera primeiro.
     @Transactional(readOnly = true)
-    public List<ColunaKanbanResponse> consultarKanban(){
+    public List<ColunaKanbanResponse> consultarKanban() {
         Map<String, List<PedidoKanbanResponse>> colunas = new LinkedHashMap<>();
-        for(String status : COLUNAS_KANBAN){
+        for (String status : COLUNAS_KANBAN) {
             colunas.put(status, new ArrayList<>());
         }
 
         LocalDateTime agora = LocalDateTime.now();
-        for(Pedido p : pedidoRepository.findByStatusNotOrderByCriadoEmAsc("ENCERRADO")){
+        for (Pedido p : pedidoRepository.findByStatusNotOrderByCriadoEmAsc("ENCERRADO")) {
             List<PedidoKanbanResponse> coluna = colunas.get(p.getStatus());
             if (coluna != null) {
                 coluna.add(paraKanbanResponse(p, agora));
@@ -97,7 +146,7 @@ public class PedidoService {
         }
 
         List<ColunaKanbanResponse> kanban = new ArrayList<>();
-        for(Map.Entry<String, List<PedidoKanbanResponse>> coluna : colunas.entrySet()){
+        for (Map.Entry<String, List<PedidoKanbanResponse>> coluna : colunas.entrySet()) {
             kanban.add(new ColunaKanbanResponse(coluna.getKey(), coluna.getValue()));
         }
         return kanban;
@@ -105,10 +154,10 @@ public class PedidoService {
 
     //lista ao caixa os pedidos entregues que aguardam pagamento, com o valor total de cada um.
     @Transactional(readOnly = true)
-    public List<PedidoEntregueResponse> consultarEntregues(){
+    public List<PedidoEntregueResponse> consultarEntregues() {
         List<Pedido> pedidos = pedidoRepository.findByStatusOrderByEntregueEmAsc("ENTREGUE");
         List<PedidoEntregueResponse> responses = new ArrayList<>();
-        for(Pedido p : pedidos){
+        for (Pedido p : pedidos) {
             responses.add(paraEntregueResponse(p));
         }
         return responses;
@@ -116,7 +165,7 @@ public class PedidoService {
 
     //registra o pagamento do pedido entregue com o caixa responsável e encerra o pedido.
     @Transactional
-    public PagamentoResponse registrarPagamento(Integer idPedido, UsuarioTokenDTO caixa){
+    public PagamentoResponse registrarPagamento(Integer idPedido, UsuarioTokenDTO caixa) {
         Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
         if (pedido == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
@@ -150,7 +199,7 @@ public class PedidoService {
 
     //grava a solicitação de edição do garçom dono do pedido e avisa os gestores de pedidos.
     @Transactional
-    public SolicitacaoEdicaoResponse solicitarEdicao(Integer idPedido, SolicitacaoEdicaoRequest request, UsuarioTokenDTO solicitante){
+    public SolicitacaoEdicaoResponse solicitarEdicao(Integer idPedido, SolicitacaoEdicaoRequest request, UsuarioTokenDTO solicitante) {
         Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
         if (pedido == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
@@ -178,7 +227,7 @@ public class PedidoService {
 
     //avança o status do item na ordem Na Fila, Em Preparo e Pronto e fecha o pedido quando todos ficam prontos.
     @Transactional
-    public ItemStatusResponse atualizarStatusItem(Integer idItem, AtualizaStatusItemRequest request, UsuarioTokenDTO solicitante){
+    public ItemStatusResponse atualizarStatusItem(Integer idItem, AtualizaStatusItemRequest request, UsuarioTokenDTO solicitante) {
         ItemPedido item = itemPedidoRepository.findById(idItem).orElse(null);
         if (item == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item do Pedido não encontrado");
@@ -216,12 +265,12 @@ public class PedidoService {
 
     //move para Em Preparo os pedidos cujo Tempo de Confirmação já terminou.
     @Transactional
-    public void confirmarPedidosExpirados(){
+    public void confirmarPedidosExpirados() {
         LocalDateTime agora = LocalDateTime.now();
         List<Pedido> pedidos = pedidoRepository.findByStatusAndCriadoEmBefore("AGUARDANDO_CONFIRMACAO", agora.minus(tempoConfirmacao));
         if (pedidos.isEmpty()) return;
 
-        for(Pedido p : pedidos){
+        for (Pedido p : pedidos) {
             p.setStatus("EM_PREPARO");
             p.setConfirmadoEm(agora);
             pedidoRepository.save(p);
@@ -231,21 +280,21 @@ public class PedidoService {
     }
 
     //informa se o pedido ainda aguarda confirmação e está dentro do Tempo de Confirmação.
-    private boolean emTempoDeConfirmacao(Pedido pedido){
+    private boolean emTempoDeConfirmacao(Pedido pedido) {
         return "AGUARDANDO_CONFIRMACAO".equals(pedido.getStatus())
                 && LocalDateTime.now().isBefore(pedido.getCriadoEm().plus(tempoConfirmacao));
     }
 
     //retorna o único status para o qual o item pode avançar.
-    private String proximoStatus(String status){
+    private String proximoStatus(String status) {
         if ("NA_FILA".equals(status)) return "EM_PREPARO";
         if ("EM_PREPARO".equals(status)) return "PRONTO";
         return null;
     }
 
     //verifica se todos os itens do pedido já estão prontos.
-    private boolean todosProntos(Pedido pedido){
-        for(ItemPedido i : pedido.getItens()){
+    private boolean todosProntos(Pedido pedido) {
+        for (ItemPedido i : pedido.getItens()) {
             if (!"PRONTO".equals(i.getStatus())) {
                 return false;
             }
@@ -254,7 +303,7 @@ public class PedidoService {
     }
 
     //registra a mudança de status com data e hora e o usuário responsável.
-    private void registrarHistorico(Pedido pedido, ItemPedido item, String status, Integer idUsuario){
+    private void registrarHistorico(Pedido pedido, ItemPedido item, String status, Integer idUsuario) {
         HistoricoStatus historico = new HistoricoStatus();
         historico.setPedido(pedido);
         historico.setItem(item);
@@ -265,9 +314,9 @@ public class PedidoService {
     }
 
     //converte o pedido para o cartão exibido no kanban, com o tempo de espera e o chef de cada item.
-    private PedidoKanbanResponse paraKanbanResponse(Pedido p, LocalDateTime agora){
+    private PedidoKanbanResponse paraKanbanResponse(Pedido p, LocalDateTime agora) {
         List<ItemKanbanResponse> itens = new ArrayList<>();
-        for(ItemPedido i : p.getItens()){
+        for (ItemPedido i : p.getItens()) {
             String chef = i.getChef() != null ? i.getChef().getNome() : null;
             itens.add(new ItemKanbanResponse(i.getId(), i.getPrato().getNome(), i.getQuantidade(), i.getObservacao(),
                     i.getStatus(), chef));
@@ -278,18 +327,18 @@ public class PedidoService {
     }
 
     //soma o valor de cada item para chegar ao valor total do pedido.
-    private BigDecimal valorTotal(Pedido p){
+    private BigDecimal valorTotal(Pedido p) {
         BigDecimal valorTotal = BigDecimal.ZERO;
-        for(ItemPedido i : p.getItens()){
+        for (ItemPedido i : p.getItens()) {
             valorTotal = valorTotal.add(i.getValorPedido());
         }
         return valorTotal;
     }
 
     //converte o pedido entregue com o preço unitário de cada item e o valor total.
-    private PedidoEntregueResponse paraEntregueResponse(Pedido p){
+    private PedidoEntregueResponse paraEntregueResponse(Pedido p) {
         List<ItemEntregueResponse> itens = new ArrayList<>();
-        for(ItemPedido i : p.getItens()){
+        for (ItemPedido i : p.getItens()) {
             BigDecimal precoUnitario = i.getValorPedido().divide(BigDecimal.valueOf(i.getQuantidade()), 2, RoundingMode.HALF_UP);
             itens.add(new ItemEntregueResponse(i.getId(), i.getPrato().getNome(), i.getQuantidade(), precoUnitario,
                     i.getValorPedido(), i.getObservacao()));
@@ -297,5 +346,4 @@ public class PedidoService {
         return new PedidoEntregueResponse(p.getId(), p.getNumeroMesa(), p.getNomeComanda(), p.getGarcom().getNome(),
                 p.getEntregueEm(), itens, valorTotal(p));
     }
-
 }

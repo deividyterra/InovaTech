@@ -24,10 +24,24 @@ public class PedidoController {
         this.tokenService = tokenService;
     }
 
+    //registra um novo pedido feito pelo garçom ou administrador.
+    @PostMapping
+    public ResponseEntity<PedidoKanbanResponse> criar(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody @Valid CriarPedidoRequest request) {
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "GARCOM", "ADMINISTRADOR");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.criarPedido(request, tokenService.extrairUsuario(token)));
+    }
+
     //exibe o kanban de pedidos para qualquer usuário logado.
     @GetMapping("/kanban")
     public ResponseEntity<List<ColunaKanbanResponse>> consultarKanban(
-            @RequestHeader(value = "Authorization", required = false) String authorization){
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (!tokenService.tokenValido(Sanitizer.token(authorization))) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -37,7 +51,7 @@ public class PedidoController {
     //lista ao caixa os pedidos entregues que aguardam pagamento.
     @GetMapping("/entregues")
     public ResponseEntity<List<PedidoEntregueResponse>> consultarEntregues(
-            @RequestHeader(value = "Authorization", required = false) String authorization){
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
         HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "CAIXA");
         if (status != HttpStatus.OK) {
             return ResponseEntity.status(status).build();
@@ -49,7 +63,7 @@ public class PedidoController {
     @PostMapping("/{id}/pagamento")
     public ResponseEntity<PagamentoResponse> registrarPagamento(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @PathVariable Integer id){
+            @PathVariable Integer id) {
         String token = Sanitizer.token(authorization);
         HttpStatus status = pedidoService.validarPerfil(token, "CAIXA");
         if (status != HttpStatus.OK) {
@@ -64,7 +78,7 @@ public class PedidoController {
     public ResponseEntity<SolicitacaoEdicaoResponse> solicitarEdicao(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable Integer id,
-            @RequestBody @Valid SolicitacaoEdicaoRequest request){
+            @RequestBody @Valid SolicitacaoEdicaoRequest request) {
         String token = Sanitizer.token(authorization);
         HttpStatus status = pedidoService.validarPerfil(token, "GARCOM");
         if (status != HttpStatus.OK) {
@@ -79,7 +93,7 @@ public class PedidoController {
     public ResponseEntity<ItemStatusResponse> atualizarStatusItem(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable Integer id,
-            @RequestBody @Valid AtualizaStatusItemRequest request){
+            @RequestBody @Valid AtualizaStatusItemRequest request) {
         String token = Sanitizer.token(authorization);
         HttpStatus status = pedidoService.validarPerfil(token, "CHEF_COZINHA", "GESTOR_PEDIDOS");
         if (status != HttpStatus.OK) {
@@ -87,5 +101,4 @@ public class PedidoController {
         }
         return ResponseEntity.ok(pedidoService.atualizarStatusItem(id, request, tokenService.extrairUsuario(token)));
     }
-
 }
