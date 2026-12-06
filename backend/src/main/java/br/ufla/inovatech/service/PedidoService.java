@@ -1,9 +1,12 @@
 package br.ufla.inovatech.service;
 
 import br.ufla.inovatech.dto.UsuarioTokenDTO;
+import br.ufla.inovatech.dto.pedido.AlocarChefRequest;
 import br.ufla.inovatech.dto.pedido.AtualizaStatusItemRequest;
+import br.ufla.inovatech.dto.pedido.ChefResponse;
 import br.ufla.inovatech.dto.pedido.ColunaKanbanResponse;
 import br.ufla.inovatech.dto.pedido.CriarPedidoRequest;
+import br.ufla.inovatech.dto.pedido.EditarPedidoRequest;
 import br.ufla.inovatech.dto.pedido.ItemEntregueResponse;
 import br.ufla.inovatech.dto.pedido.ItemKanbanResponse;
 import br.ufla.inovatech.dto.pedido.ItemStatusResponse;
@@ -12,12 +15,14 @@ import br.ufla.inovatech.dto.pedido.PedidoEntregueResponse;
 import br.ufla.inovatech.dto.pedido.PedidoKanbanResponse;
 import br.ufla.inovatech.dto.pedido.SolicitacaoEdicaoRequest;
 import br.ufla.inovatech.dto.pedido.SolicitacaoEdicaoResponse;
+import br.ufla.inovatech.dto.pedido.TotalEntreguesResponse;
 import br.ufla.inovatech.model.HistoricoStatus;
 import br.ufla.inovatech.model.ItemPedido;
 import br.ufla.inovatech.model.Pagamento;
 import br.ufla.inovatech.model.Pedido;
 import br.ufla.inovatech.model.Prato;
 import br.ufla.inovatech.model.SolicitacaoEdicao;
+import br.ufla.inovatech.model.Usuario;
 import br.ufla.inovatech.repository.HistoricoStatusRepository;
 import br.ufla.inovatech.repository.ItemPedidoRepository;
 import br.ufla.inovatech.repository.PagamentoRepository;
@@ -37,9 +42,14 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class PedidoService {
@@ -54,6 +64,7 @@ public class PedidoService {
     private final PratoRepository pratoRepository;
     private final UsuarioRepository usuarioRepository;
     private final NotificacaoService notificacaoService;
+    private final DisponibilidadeService disponibilidadeService;
     private final TokenService tokenService;
     private final ApplicationEventPublisher eventos;
     private final Duration tempoConfirmacao;
@@ -67,6 +78,7 @@ public class PedidoService {
                          PratoRepository pratoRepository,
                          UsuarioRepository usuarioRepository,
                          NotificacaoService notificacaoService,
+                         DisponibilidadeService disponibilidadeService,
                          TokenService tokenService,
                          ApplicationEventPublisher eventos,
                          @Value("${pedido.tempo-confirmacao-minutos}") long tempoConfirmacaoMinutos) {
@@ -78,6 +90,7 @@ public class PedidoService {
         this.pratoRepository = pratoRepository;
         this.usuarioRepository = usuarioRepository;
         this.notificacaoService = notificacaoService;
+        this.disponibilidadeService = disponibilidadeService;
         this.tokenService = tokenService;
         this.eventos = eventos;
         this.tempoConfirmacao = Duration.ofMinutes(tempoConfirmacaoMinutos);
@@ -90,37 +103,33 @@ public class PedidoService {
         return HttpStatus.OK;
     }
 
-    //registra um novo pedido criado pelo garçom e seus respectivos itens.
+    //registra o pedido do garçom depois de verificar a disponibilidade e descontar o estoque.
     @Transactional
     public PedidoKanbanResponse criarPedido(CriarPedidoRequest request, UsuarioTokenDTO garcom) {
-        LocalDateTime agora = LocalDateTime.now();
+        String comanda = request.nomeComanda() == null || request.nomeComanda().isBlank() ? null : request.nomeComanda();
+        if (request.numeroMesa() == null && comanda == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe a Mesa ou a Comanda do Pedido");
+        }
 
+        Map<Integer, Prato> pratos = new HashMap<>();
+        Map<Integer, Integer> quantidades = new LinkedHashMap<>();
+        for (CriarPedidoRequest.ItemPedidoRequest itemReq : request.itens()) {
+            pratos.computeIfAbsent(itemReq.idPrato(), this::buscarPrato);
+            quantidades.merge(itemReq.idPrato(), itemReq.quantidade(), Integer::sum);
+        }
+        disponibilidadeService.ajustarEstoque(Map.of(), quantidades, "O Pedido não foi registrado.");
+
+        LocalDateTime agora = LocalDateTime.now();
         Pedido pedido = new Pedido();
         pedido.setGarcom(usuarioRepository.getReferenceById(garcom.id()));
         pedido.setNumeroMesa(request.numeroMesa());
-        pedido.setNomeComanda(request.nomeComanda());
+        pedido.setNomeComanda(comanda);
         pedido.setStatus("AGUARDANDO_CONFIRMACAO");
         pedido.setCriadoEm(agora);
         pedido = pedidoRepository.save(pedido);
 
         for (CriarPedidoRequest.ItemPedidoRequest itemReq : request.itens()) {
-            Prato prato = pratoRepository.findById(itemReq.idPrato())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prato não encontrado"));
-
-            if (Boolean.FALSE.equals(prato.getAtivo())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "O prato selecionado está indisponível");
-            }
-
-            ItemPedido item = new ItemPedido();
-            item.setPedido(pedido);
-            item.setPrato(prato);
-            item.setQuantidade(itemReq.quantidade());
-            item.setValorPedido(prato.getPreco().multiply(BigDecimal.valueOf(itemReq.quantidade())));
-            item.setObservacao(itemReq.observacao());
-            item.setStatus("NA_FILA");
-
-            itemPedidoRepository.save(item);
-            pedido.getItens().add(item);
+            pedido.getItens().add(novoItem(pedido, pratos.get(itemReq.idPrato()), itemReq.quantidade(), itemReq.observacao()));
         }
 
         registrarHistorico(pedido, null, pedido.getStatus(), garcom.id());
@@ -152,15 +161,33 @@ public class PedidoService {
         return kanban;
     }
 
-    //lista ao caixa os pedidos entregues que aguardam pagamento, com o valor total de cada um.
+    //lista ao caixa os pedidos entregues, filtrando pela mesa ou pela comanda.
     @Transactional(readOnly = true)
-    public List<PedidoEntregueResponse> consultarEntregues() {
-        List<Pedido> pedidos = pedidoRepository.findByStatusOrderByEntregueEmAsc("ENTREGUE");
+    public List<PedidoEntregueResponse> consultarEntregues(Integer mesa, String comanda) {
+        String filtroComanda = comanda == null || comanda.isBlank() ? null : comanda.trim().toLowerCase(Locale.ROOT);
         List<PedidoEntregueResponse> responses = new ArrayList<>();
-        for (Pedido p : pedidos) {
+        for (Pedido p : pedidoRepository.findByStatusOrderByEntregueEmAsc("ENTREGUE")) {
+            if (mesa != null && !mesa.equals(p.getNumeroMesa())) {
+                continue;
+            }
+            if (filtroComanda != null
+                    && (p.getNomeComanda() == null || !p.getNomeComanda().toLowerCase(Locale.ROOT).contains(filtroComanda))) {
+                continue;
+            }
             responses.add(paraEntregueResponse(p));
         }
         return responses;
+    }
+
+    //soma os valores totais dos pedidos entregues que passam pelo mesmo filtro de mesa e comanda (UC-019).
+    @Transactional(readOnly = true)
+    public TotalEntreguesResponse consultarTotalEntregues(Integer mesa, String comanda) {
+        List<PedidoEntregueResponse> pedidos = consultarEntregues(mesa, comanda);
+        BigDecimal valorTotal = BigDecimal.ZERO;
+        for (PedidoEntregueResponse p : pedidos) {
+            valorTotal = valorTotal.add(p.valorTotal());
+        }
+        return new TotalEntreguesResponse(pedidos.size(), valorTotal);
     }
 
     //registra o pagamento do pedido entregue com o caixa responsável e encerra o pedido.
@@ -197,32 +224,171 @@ public class PedidoService {
                 pedido.getStatus());
     }
 
-    //grava a solicitação de edição do garçom dono do pedido e avisa os gestores de pedidos.
+    //grava a solicitação de edição do garçom dono do pedido e avisa os gestores de pedidos (RF-014).
     @Transactional
     public SolicitacaoEdicaoResponse solicitarEdicao(Integer idPedido, SolicitacaoEdicaoRequest request, UsuarioTokenDTO solicitante) {
-        Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
-        if (pedido == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        return registrarSolicitacao(idPedido, request, solicitante, "EDICAO");
+    }
+
+    //grava a solicitação de exclusão do garçom dono do pedido e avisa os gestores de pedidos (RF-015).
+    @Transactional
+    public SolicitacaoEdicaoResponse solicitarExclusao(Integer idPedido, SolicitacaoEdicaoRequest request, UsuarioTokenDTO solicitante) {
+        return registrarSolicitacao(idPedido, request, solicitante, "EXCLUSAO");
+    }
+
+    //lista ao gestor de pedidos as solicitações de edição e de exclusão que ainda aguardam resposta.
+    @Transactional(readOnly = true)
+    public List<SolicitacaoEdicaoResponse> consultarSolicitacoesPendentes() {
+        List<SolicitacaoEdicaoResponse> responses = new ArrayList<>();
+        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByStatusOrderByCriadaEmAsc("PENDENTE")) {
+            responses.add(paraSolicitacaoResponse(s));
         }
-        if (!pedido.getGarcom().getId().equals(solicitante.id())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode solicitar a edição dos seus próprios pedidos");
+        return responses;
+    }
+
+    //o gestor de pedidos recusa uma solicitação pendente, registrando quem respondeu e quando.
+    @Transactional
+    public SolicitacaoEdicaoResponse recusarSolicitacao(Integer idSolicitacao, UsuarioTokenDTO gestor) {
+        SolicitacaoEdicao solicitacao = solicitacaoEdicaoRepository.findById(idSolicitacao).orElse(null);
+        if (solicitacao == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada");
         }
-        if (!emTempoDeConfirmacao(pedido)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Pedido já seguiu para a Cozinha");
+        if (!"PENDENTE".equals(solicitacao.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
         }
 
-        SolicitacaoEdicao solicitacao = new SolicitacaoEdicao();
-        solicitacao.setPedido(pedido);
-        solicitacao.setGarcom(pedido.getGarcom());
-        solicitacao.setDescricao(request.descricao());
-        solicitacao.setStatus("PENDENTE");
-        solicitacao.setCriadaEm(LocalDateTime.now());
-        solicitacaoEdicaoRepository.save(solicitacao);
+        responderSolicitacao(solicitacao, "RECUSADA", gestor.id());
+        encerrarSolicitacoesRespondidas(solicitacao.getPedido().getId());
+        return paraSolicitacaoResponse(solicitacao);
+    }
 
-        notificacaoService.notificarSolicitacaoEdicao(solicitacao);
+    //aplica a edição do gestor nos itens do pedido e ajusta o estoque pela diferença.
+    @Transactional
+    public PedidoKanbanResponse editarPedido(Integer idPedido, EditarPedidoRequest request, UsuarioTokenDTO gestor) {
+        Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser editados");
 
-        return new SolicitacaoEdicaoResponse(solicitacao.getId(), pedido.getId(), solicitacao.getDescricao(),
-                solicitacao.getStatus(), solicitacao.getCriadaEm());
+        Map<Integer, ItemPedido> atuais = new HashMap<>();
+        for (ItemPedido item : pedido.getItens()) {
+            atuais.put(item.getId(), item);
+        }
+        Map<Integer, Integer> antes = quantidadesPorPrato(pedido.getItens());
+
+        Set<Integer> mantidos = new HashSet<>();
+        Map<Integer, Prato> pratosNovos = new HashMap<>();
+        Map<Integer, Integer> depois = new LinkedHashMap<>();
+        for (EditarPedidoRequest.ItemEdicaoRequest itemReq : request.itens()) {
+            if (itemReq.id() == null) {
+                if (itemReq.idPrato() == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o prato de cada novo Item do Pedido");
+                }
+                pratosNovos.computeIfAbsent(itemReq.idPrato(), this::buscarPrato);
+                depois.merge(itemReq.idPrato(), itemReq.quantidade(), Integer::sum);
+                continue;
+            }
+
+            ItemPedido item = atuais.get(itemReq.id());
+            if (item == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Item do Pedido " + itemReq.id() + " não encontrado neste Pedido");
+            }
+            if (!mantidos.add(item.getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "O Item do Pedido " + item.getId() + " foi informado mais de uma vez");
+            }
+            if (itemReq.idPrato() != null && !itemReq.idPrato().equals(item.getPrato().getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Para trocar o prato de um Item do Pedido, remova o item e inclua um novo");
+            }
+            boolean alterado = !itemReq.quantidade().equals(item.getQuantidade())
+                    || !Objects.equals(itemReq.observacao(), item.getObservacao());
+            if (alterado && !"NA_FILA".equals(item.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "O Item do Pedido " + item.getId() + " já começou a ser preparado e só pode ser removido");
+            }
+            depois.merge(item.getPrato().getId(), itemReq.quantidade(), Integer::sum);
+        }
+
+        disponibilidadeService.ajustarEstoque(antes, depois, "A edição do Pedido não foi gravada.");
+
+        for (ItemPedido item : new ArrayList<>(pedido.getItens())) {
+            if (!mantidos.contains(item.getId())) {
+                pedido.getItens().remove(item);
+                itemPedidoRepository.delete(item);
+            }
+        }
+        for (EditarPedidoRequest.ItemEdicaoRequest itemReq : request.itens()) {
+            if (itemReq.id() == null) {
+                pedido.getItens().add(novoItem(pedido, pratosNovos.get(itemReq.idPrato()), itemReq.quantidade(), itemReq.observacao()));
+            } else {
+                alterarItem(atuais.get(itemReq.id()), itemReq.quantidade(), itemReq.observacao());
+            }
+        }
+
+        LocalDateTime agora = LocalDateTime.now();
+        atualizarStatusAposEdicao(pedido, gestor.id());
+        pedido.setUltimoEditor(usuarioRepository.getReferenceById(gestor.id()));
+        pedido.setEditadoEm(agora);
+        pedidoRepository.save(pedido);
+
+        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByPedidoIdAndTipoAndStatus(pedido.getId(), "EDICAO", "PENDENTE")) {
+            responderSolicitacao(s, "ACEITA", gestor.id());
+        }
+        encerrarSolicitacoesRespondidas(pedido.getId());
+        notificacaoService.notificarPedidoEditado(pedido);
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        return paraKanbanResponse(pedido, agora);
+    }
+
+    //exclui o pedido que ainda não foi encerrado.
+    @Transactional
+    public void excluirPedido(Integer idPedido) {
+        Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser excluídos");
+
+        itemPedidoRepository.deleteAll(pedido.getItens());
+        pedido.getItens().clear();
+        pedidoRepository.delete(pedido);
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+    }
+
+    //lista ao gestor de pedidos os chefs de cozinha que podem receber itens, em ordem alfabética.
+    @Transactional(readOnly = true)
+    public List<ChefResponse> consultarChefs() {
+        List<ChefResponse> chefs = new ArrayList<>();
+        for (Usuario chef : usuarioRepository.findByPerfilOrderByNomeAsc("CHEF_COZINHA")) {
+            chefs.add(new ChefResponse(chef.getId(), chef.getNome()));
+        }
+        return chefs;
+    }
+
+    //aloca o item do pedido em preparo a um chef de cozinha.
+    @Transactional
+    public ItemKanbanResponse alocarChef(Integer idItem, AlocarChefRequest request) {
+        ItemPedido item = itemPedidoRepository.findById(idItem).orElse(null);
+        if (item == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item do Pedido não encontrado");
+        }
+        if (!"EM_PREPARO".equals(item.getPedido().getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Os Itens do Pedido só podem ser alocados depois que o Pedido segue para a Cozinha");
+        }
+        if ("PRONTO".equals(item.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Um Item do Pedido Pronto não pode ser realocado");
+        }
+        Usuario chef = usuarioRepository.findById(request.idChef()).orElse(null);
+        if (chef == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef de Cozinha não encontrado");
+        }
+        if (!"CHEF_COZINHA".equals(chef.getPerfil())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O usuário informado não é um Chef de Cozinha");
+        }
+
+        item.setChef(chef);
+        itemPedidoRepository.save(item);
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        return paraItemKanbanResponse(item);
     }
 
     //avança o status do item na ordem Na Fila, Em Preparo e Pronto e fecha o pedido quando todos ficam prontos.
@@ -263,6 +429,28 @@ public class PedidoService {
         return new ItemStatusResponse(item.getId(), pedido.getId(), item.getStatus(), pedido.getStatus());
     }
 
+    //o garçom informa que levou o pedido pronto ao cliente, que passa a aguardar o pagamento no caixa (RF-019).
+    @Transactional
+    public PedidoKanbanResponse registrarEntrega(Integer idPedido, UsuarioTokenDTO garcom) {
+        Pedido pedido = pedidoRepository.bloquear(idPedido).orElse(null);
+        if (pedido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        }
+        if (!"PRONTO".equals(pedido.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Apenas Pedidos no Status Pronto podem ser registrados como entregues");
+        }
+
+        LocalDateTime agora = LocalDateTime.now();
+        pedido.setStatus("ENTREGUE");
+        pedido.setEntregueEm(agora);
+        pedidoRepository.save(pedido);
+        registrarHistorico(pedido, null, pedido.getStatus(), garcom.id());
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        return paraKanbanResponse(pedido, agora);
+    }
+
     //move para Em Preparo os pedidos cujo Tempo de Confirmação já terminou.
     @Transactional
     public void confirmarPedidosExpirados() {
@@ -277,6 +465,119 @@ public class PedidoService {
             registrarHistorico(p, null, p.getStatus(), null);
         }
         eventos.publishEvent(new KanbanAlteradoEvento());
+    }
+
+    //grava a solicitação de edição ou exclusão do garçom e avisa os gestores.
+    private SolicitacaoEdicaoResponse registrarSolicitacao(Integer idPedido, SolicitacaoEdicaoRequest request,
+                                                           UsuarioTokenDTO solicitante, String tipo) {
+        Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
+        if (pedido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        }
+        if (!pedido.getGarcom().getId().equals(solicitante.id())) {
+            String acao = "EXCLUSAO".equals(tipo) ? "a exclusão" : "a edição";
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode solicitar " + acao + " dos seus próprios pedidos");
+        }
+        if (!emTempoDeConfirmacao(pedido)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Pedido já seguiu para a Cozinha");
+        }
+
+        SolicitacaoEdicao solicitacao = new SolicitacaoEdicao();
+        solicitacao.setPedido(pedido);
+        solicitacao.setGarcom(pedido.getGarcom());
+        solicitacao.setDescricao(request.descricao());
+        solicitacao.setTipo(tipo);
+        solicitacao.setStatus("PENDENTE");
+        solicitacao.setCriadaEm(LocalDateTime.now());
+        solicitacaoEdicaoRepository.save(solicitacao);
+
+        notificacaoService.notificarSolicitacaoEdicao(solicitacao);
+
+        return paraSolicitacaoResponse(solicitacao);
+    }
+
+    //grava a resposta do gestor de pedidos na solicitação.
+    private void responderSolicitacao(SolicitacaoEdicao solicitacao, String status, Integer idGestor) {
+        solicitacao.setStatus(status);
+        solicitacao.setGestor(usuarioRepository.getReferenceById(idGestor));
+        solicitacao.setRespondidaEm(LocalDateTime.now());
+        solicitacaoEdicaoRepository.save(solicitacao);
+    }
+
+    //quando o pedido não tem mais solicitações pendentes, tira os avisos de solicitação dos gestores.
+    private void encerrarSolicitacoesRespondidas(Integer idPedido) {
+        if (!solicitacaoEdicaoRepository.existsByPedidoIdAndStatus(idPedido, "PENDENTE")) {
+            notificacaoService.encerrarSolicitacoes(idPedido);
+        }
+    }
+
+    //busca e bloqueia o pedido que vai ser editado ou excluído, que não pode estar encerrado (RN34).
+    private Pedido buscarPedidoNaoEncerrado(Integer idPedido, String mensagemEncerrado) {
+        Pedido pedido = pedidoRepository.bloquear(idPedido).orElse(null);
+        if (pedido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        }
+        if ("ENCERRADO".equals(pedido.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, mensagemEncerrado);
+        }
+        return pedido;
+    }
+
+    //busca o prato informado no pedido.
+    private Prato buscarPrato(Integer idPrato) {
+        return pratoRepository.findById(idPrato)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prato não encontrado"));
+    }
+
+    //grava um novo item na fila, com o valor calculado pelo preço vigente do prato (RN47).
+    private ItemPedido novoItem(Pedido pedido, Prato prato, int quantidade, String observacao) {
+        ItemPedido item = new ItemPedido();
+        item.setPedido(pedido);
+        item.setPrato(prato);
+        item.setQuantidade(quantidade);
+        item.setValorPedido(prato.getPreco().multiply(BigDecimal.valueOf(quantidade)));
+        item.setObservacao(observacao);
+        item.setStatus("NA_FILA");
+        return itemPedidoRepository.save(item);
+    }
+
+    //altera a quantidade e a observação do item, mantendo o preço unitário gravado no registro do pedido (RN47).
+    private void alterarItem(ItemPedido item, int quantidade, String observacao) {
+        if (item.getQuantidade() != quantidade) {
+            BigDecimal precoUnitario = item.getValorPedido()
+                    .divide(BigDecimal.valueOf(item.getQuantidade()), 2, RoundingMode.HALF_UP);
+            item.setValorPedido(precoUnitario.multiply(BigDecimal.valueOf(quantidade)));
+            item.setQuantidade(quantidade);
+        }
+        item.setObservacao(observacao);
+        itemPedidoRepository.save(item);
+    }
+
+    //atualiza o status do pedido na cozinha depois da edição.
+    private void atualizarStatusAposEdicao(Pedido pedido, Integer idGestor) {
+        String status = pedido.getStatus();
+        if ("AGUARDANDO_CONFIRMACAO".equals(status)) {
+            return;
+        }
+        boolean prontos = todosProntos(pedido);
+        if (!prontos && ("PRONTO".equals(status) || "ENTREGUE".equals(status))) {
+            pedido.setStatus("EM_PREPARO");
+            pedido.setEntregueEm(null);
+            registrarHistorico(pedido, null, pedido.getStatus(), idGestor);
+        } else if (prontos && "EM_PREPARO".equals(status)) {
+            pedido.setStatus("PRONTO");
+            registrarHistorico(pedido, null, pedido.getStatus(), idGestor);
+            notificacaoService.notificarPedidoPronto(pedido);
+        }
+    }
+
+    //soma a quantidade pedida de cada prato entre os itens informados.
+    private Map<Integer, Integer> quantidadesPorPrato(List<ItemPedido> itens) {
+        Map<Integer, Integer> quantidades = new LinkedHashMap<>();
+        for (ItemPedido item : itens) {
+            quantidades.merge(item.getPrato().getId(), item.getQuantidade(), Integer::sum);
+        }
+        return quantidades;
     }
 
     //informa se o pedido ainda aguarda confirmação e está dentro do Tempo de Confirmação.
@@ -317,13 +618,24 @@ public class PedidoService {
     private PedidoKanbanResponse paraKanbanResponse(Pedido p, LocalDateTime agora) {
         List<ItemKanbanResponse> itens = new ArrayList<>();
         for (ItemPedido i : p.getItens()) {
-            String chef = i.getChef() != null ? i.getChef().getNome() : null;
-            itens.add(new ItemKanbanResponse(i.getId(), i.getPrato().getNome(), i.getQuantidade(), i.getObservacao(),
-                    i.getStatus(), chef));
+            itens.add(paraItemKanbanResponse(i));
         }
         long tempoEspera = Duration.between(p.getCriadoEm(), agora).getSeconds();
         return new PedidoKanbanResponse(p.getId(), p.getNumeroMesa(), p.getNomeComanda(), p.getGarcom().getNome(),
                 p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
+    }
+
+    //converte o item do pedido como aparece no cartão do kanban.
+    private ItemKanbanResponse paraItemKanbanResponse(ItemPedido i) {
+        String chef = i.getChef() != null ? i.getChef().getNome() : null;
+        return new ItemKanbanResponse(i.getId(), i.getPrato().getNome(), i.getQuantidade(), i.getObservacao(),
+                i.getStatus(), chef);
+    }
+
+    //converte a solicitação de edição ou exclusão para a resposta da API.
+    private SolicitacaoEdicaoResponse paraSolicitacaoResponse(SolicitacaoEdicao s) {
+        return new SolicitacaoEdicaoResponse(s.getId(), s.getPedido().getId(), s.getTipo(), s.getGarcom().getNome(),
+                s.getDescricao(), s.getStatus(), s.getCriadaEm());
     }
 
     //soma o valor de cada item para chegar ao valor total do pedido.

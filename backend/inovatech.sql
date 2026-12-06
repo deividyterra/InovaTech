@@ -185,6 +185,15 @@ CREATE TABLE solicitacao_edicao (
 
     descricao VARCHAR(500) NOT NULL,
 
+    -- EDICAO: o Garçom pede a alteração do Pedido (RF-014); EXCLUSAO: pede a exclusão (RF-015)
+    tipo VARCHAR(10) NOT NULL DEFAULT 'EDICAO'
+        CHECK (
+            tipo IN (
+                'EDICAO',
+                'EXCLUSAO'
+            )
+        ),
+
     status VARCHAR(10) NOT NULL DEFAULT 'PENDENTE'
         CHECK (
             status IN (
@@ -259,7 +268,8 @@ CREATE TABLE notificacao (
         CHECK (
             tipo IN (
                 'SOLICITACAO_EDICAO',
-                'PEDIDO_PRONTO'
+                'PEDIDO_PRONTO',
+                'PEDIDO_EDITADO'
             )
         ),
 

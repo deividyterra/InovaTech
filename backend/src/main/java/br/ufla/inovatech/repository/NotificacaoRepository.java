@@ -9,4 +9,7 @@ public interface NotificacaoRepository extends JpaRepository<Notificacao, Intege
 
     //lista as notificações não lidas do usuário, das mais antigas para as mais novas.
     List<Notificacao> findByUsuarioIdAndLidaFalseOrderByCriadaEmAsc(Integer idUsuario);
+
+    //lista as notificações não lidas do pedido com o tipo informado, de qualquer usuário.
+    List<Notificacao> findByPedidoIdAndTipoAndLidaFalse(Integer idPedido, String tipo);
 }
