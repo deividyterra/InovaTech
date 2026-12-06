@@ -29,8 +29,7 @@ public class PipelineCompletaSuite {
 
     private static ConfigurableApplicationContext api;
 
-    //sobe a API numa porta livre, a não ser que uma api.url já tenha sido informada. Os e-mails da API vão para um
-    //servidor SMTP falso, para os testes conferirem o que foi enviado.
+    //sobe a API numa porta livre, com os e-mails indo para o SMTP falso.
     @BeforeSuite
     static void subirApi() throws IOException {
         String urlInformada = System.getProperty(PROPRIEDADE_URL);

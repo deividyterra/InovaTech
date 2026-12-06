@@ -21,8 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-//verifica a disponibilidade dos itens do pedido (RF-013) e mantém o estoque de ingredientes em dia
-//quando um pedido é cadastrado (RN27), editado (RN36) ou excluído.
 @Service
 public class DisponibilidadeService {
 
@@ -35,11 +33,7 @@ public class DisponibilidadeService {
         this.pratoRepository = pratoRepository;
     }
 
-    //compara a quantidade pedida de cada prato antes e depois da operação (mapas id do prato -> quantidade).
-    //os pratos que aumentaram precisam estar ativos e ter ingredientes suficientes no estoque (RN29 e RN30);
-    //se algum não puder ser atendido, lança 409 com a mensagem de recusa e os itens indisponíveis, sem mexer
-    //no estoque. Caso contrário, desconta os ingredientes a mais e devolve os que sobraram.
-    //roda na transação de quem chamou, pois os ingredientes ficam bloqueados até ela terminar.
+    //confere a disponibilidade dos pratos e desconta ou devolve a diferença de ingredientes no estoque.
     @Transactional(propagation = Propagation.MANDATORY)
     public void ajustarEstoque(Map<Integer, Integer> antes, Map<Integer, Integer> depois, String mensagemRecusa) {
         Map<Integer, Integer> diferencaPorPrato = new LinkedHashMap<>();
@@ -54,7 +48,6 @@ public class DisponibilidadeService {
             return;
         }
 
-        // o bloqueio vem antes de ler os ingredientes dos pratos, para que o estoque lido seja o atual
         Map<Integer, Ingrediente> estoque = new HashMap<>();
         for (Ingrediente ingrediente : ingredienteRepository.bloquearDosPratos(diferencaPorPrato.keySet())) {
             estoque.put(ingrediente.getId(), ingrediente);

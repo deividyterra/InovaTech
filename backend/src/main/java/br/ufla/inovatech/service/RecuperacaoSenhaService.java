@@ -12,11 +12,10 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-//recuperação de senha por código de 6 dígitos enviado ao e-mail do usuário: solicitar, validar e redefinir.
 @Service
 public class RecuperacaoSenhaService {
 
-    private static final long EXPIRACAO_SEGUNDOS = 600; // 10 minutos
+    private static final long EXPIRACAO_SEGUNDOS = 600;
     private static final long INTERVALO_REENVIO_SEGUNDOS = 60;
     private static final int MAX_TENTATIVAS = 5;
 
@@ -37,9 +36,7 @@ public class RecuperacaoSenhaService {
         this.emailService = emailService;
     }
 
-    //gera o código de 6 dígitos e o envia, em segundo plano, ao e-mail do usuário. A resposta é a mesma para e-mail
-    //cadastrado ou não, para não revelar quem tem cadastro. Um novo pedido dentro de 1 minuto não reenvia o e-mail
-    //(o código já enviado continua valendo), para não encher a caixa do usuário.
+    //gera o código de 6 dígitos e o envia ao e-mail do usuário.
     public void solicitarCodigo(String emailRaw) {
         if (!emailService.configurado()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -64,7 +61,7 @@ public class RecuperacaoSenhaService {
         emailService.enviarCodigoRecuperacao(email, usuario.getNome(), codigo, EXPIRACAO_SEGUNDOS / 60);
     }
 
-    // Confere se o código existe, não expirou e está correto.
+    //confere se o código existe, não expirou e está correto.
     public void validarCodigo(String emailRaw, String codigo) {
         String email = Sanitizer.email(emailRaw);
         CodigoOtp entrada = codigosAtivos.get(email);
@@ -85,7 +82,7 @@ public class RecuperacaoSenhaService {
         }
     }
 
-    // Valida o código novamente e salva a nova senha criptografada.
+    //valida o código novamente e salva a nova senha criptografada.
     public void redefinirSenha(String emailRaw, String codigo, String novaSenha, String confirmarSenha) {
         if (!novaSenha.equals(confirmarSenha)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A confirmação é diferente da nova senha.");
@@ -107,7 +104,6 @@ public class RecuperacaoSenhaService {
         codigosAtivos.remove(email);
     }
 
-    //código enviado ao usuário, com a hora em que foi gerado, quando expira e quantas tentativas erradas já teve.
     private record CodigoOtp(String codigo, Instant geradoEm, Instant expiraEm, int tentativas) {
     }
 }

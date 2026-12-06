@@ -25,8 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-//testes de caixa-preta da recuperação de senha: o usuário pede o código, recebe o e-mail (num servidor SMTP falso
-//que a suíte sobe), valida o código e cadastra uma nova senha, sem estar logado.
 public class RecuperacaoSenhaAPICasoTeste extends BaseTeste {
 
     private static final Logger LOGGER = Logger.getLogger(RecuperacaoSenhaAPICasoTeste.class.getName());

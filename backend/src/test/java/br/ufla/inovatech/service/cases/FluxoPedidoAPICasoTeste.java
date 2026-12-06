@@ -32,10 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-//testes de caixa-preta do fluxo de pedidos que passa pelo estoque e pelo gestor de pedidos: cadastro com verificação
-//de disponibilidade (RF-009 e RF-013), edição (RF-011), exclusão (RF-012), solicitação de exclusão (RF-015), resposta
-//às solicitações, alocação ao chef (RF-016), entrega (RF-019), filtro dos entregues (RF-020), o caminho completo do
-//pedido até o pagamento e o atendimento a usuários simultâneos (NF003).
 public class FluxoPedidoAPICasoTeste extends BaseTeste {
 
     private static final Logger LOGGER = Logger.getLogger(FluxoPedidoAPICasoTeste.class.getName());
@@ -71,8 +67,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
     private Integer idArroz;
     private Integer idQueijo;
 
-    //cria os ingredientes, os pratos e um usuário de cada perfil. O risoto usa 0,200 kg de arroz e 50 g de queijo
-    //e a salada usa 100 g de queijo; o estoque começa com 1 kg de arroz e 500 g de queijo.
+    //cria os ingredientes, os pratos e um usuário de cada perfil.
     private void prepararEntidades(){
         removerDados();
         idArroz = inserir("INSERT INTO public.ingrediente (nome, unidade_medida, quantidade_estoque) VALUES (?, 'KG', 1.000)"
@@ -139,8 +134,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         return apelido + "@fluxo.inovatech.com";
     }
 
-    //apaga os pedidos, usuários, pratos e ingredientes criados pelos testes, inclusive os que sobraram de
-    //execuções interrompidas.
+    //apaga os dados criados pelos testes.
     private void removerDados(){
         String porDados = "cpf = ? OR login_usuario = ? OR email = ?";
         String porCarga = "login_usuario LIKE ?";
@@ -552,8 +546,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertMesmoValor("0", estoque(idArroz), "Estoque de arroz divergente após os pedidos simultâneos");
     }
 
-    //testa a edição do gestor: altera, remove e inclui itens, ajusta o estoque pela diferença, mantém o preço do registro,
-    //registra o gestor, aceita a solicitação do garçom e avisa o garçom.
+    //testa a edição do gestor com ajuste de estoque e aviso ao garçom.
     @Test
     public void editarPedidoAjustaEstoqueENotificaGarcom(){
         Response response;
@@ -682,8 +675,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertMesmoValor("0.100", estoque(idArroz), "Estoque mudou com as edições inválidas");
     }
 
-    //testa a edição de pedido que já está na cozinha: sem o item pendente o pedido fica pronto e avisa o garçom,
-    //e com um novo item ele volta para Em Preparo.
+    //testa a mudança de status do pedido na cozinha após a edição.
     @Test
     public void editarPedidoNaCozinhaAtualizaStatus(){
         Response response;
@@ -1058,8 +1050,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(401, entregues("", "/entregues/total", Map.of()).statusCode(), "Total consultado sem autenticação");
     }
 
-    //testa o caminho completo do pedido pela API: cadastro, confirmação automática, alocação, preparo, entrega, filtro
-    //no caixa e pagamento, que encerra o pedido e impede novas edições e exclusões.
+    //testa o caminho completo do pedido, do cadastro ao pagamento.
     @Test
     public void fluxoCompletoDoPedido(){
         Response response;
@@ -1107,8 +1098,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(409, excluirPedido(token(GESTOR), pedido).statusCode(), "Pedido encerrado foi excluído");
     }
 
-    //testa 30 garçons com sessão ativa ao mesmo tempo (NF003): todos entram, cadastram um pedido e consultam o kanban
-    //em paralelo, sem erros e com o estoque descontado exatamente uma vez por pedido.
+    //testa 30 garçons usando o sistema ao mesmo tempo.
     @Test
     public void atenderTrintaUsuariosSimultaneos() throws Exception {
         List<CompletableFuture<HttpResponse<String>>> logins = new ArrayList<>();

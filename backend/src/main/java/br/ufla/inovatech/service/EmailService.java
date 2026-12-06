@@ -9,8 +9,6 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-//envia os e-mails do sistema em segundo plano. Assim a resposta da API não espera o servidor de e-mail e não muda,
-//nem no status nem no tempo, conforme o e-mail pedido exista ou não no cadastro.
 @Service
 public class EmailService {
 

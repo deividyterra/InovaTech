@@ -103,8 +103,7 @@ public class PedidoService {
         return HttpStatus.OK;
     }
 
-    //registra o pedido do garçom com seus itens, depois de verificar a disponibilidade de cada item (RF-013)
-    //e descontar os ingredientes do estoque (RN27). Basta um item indisponível para o pedido inteiro ser recusado.
+    //registra o pedido do garçom depois de verificar a disponibilidade e descontar o estoque.
     @Transactional
     public PedidoKanbanResponse criarPedido(CriarPedidoRequest request, UsuarioTokenDTO garcom) {
         String comanda = request.nomeComanda() == null || request.nomeComanda().isBlank() ? null : request.nomeComanda();
@@ -162,8 +161,7 @@ public class PedidoService {
         return kanban;
     }
 
-    //lista ao caixa os pedidos entregues que aguardam pagamento, com o valor total de cada um. Quando informados,
-    //filtra pelo número da mesa e pelo nome da comanda (trecho do nome, sem diferenciar maiúsculas) (RF-020).
+    //lista ao caixa os pedidos entregues, filtrando pela mesa ou pela comanda.
     @Transactional(readOnly = true)
     public List<PedidoEntregueResponse> consultarEntregues(Integer mesa, String comanda) {
         String filtroComanda = comanda == null || comanda.isBlank() ? null : comanda.trim().toLowerCase(Locale.ROOT);
@@ -264,9 +262,7 @@ public class PedidoService {
         return paraSolicitacaoResponse(solicitacao);
     }
 
-    //aplica a edição do gestor de pedidos (RF-011). A requisição traz a lista completa de itens: item com id é
-    //alterado, item sem id é incluído e item existente que não veio é removido. O estoque é ajustado pela diferença
-    //(RN36), o gestor responsável é registrado e o garçom que registrou o pedido é avisado (RN35).
+    //aplica a edição do gestor nos itens do pedido e ajusta o estoque pela diferença.
     @Transactional
     public PedidoKanbanResponse editarPedido(Integer idPedido, EditarPedidoRequest request, UsuarioTokenDTO gestor) {
         Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser editados");
@@ -277,7 +273,6 @@ public class PedidoService {
         }
         Map<Integer, Integer> antes = quantidadesPorPrato(pedido.getItens());
 
-        // valida a requisição inteira antes de mudar qualquer coisa
         Set<Integer> mantidos = new HashSet<>();
         Map<Integer, Prato> pratosNovos = new HashMap<>();
         Map<Integer, Integer> depois = new LinkedHashMap<>();
@@ -345,8 +340,7 @@ public class PedidoService {
         return paraKanbanResponse(pedido, agora);
     }
 
-    //exclui o pedido que ainda não foi encerrado (RF-012). Os ingredientes não voltam ao estoque. Itens, histórico,
-    //solicitações e notificações do pedido são apagados junto pelo banco.
+    //exclui o pedido que ainda não foi encerrado.
     @Transactional
     public void excluirPedido(Integer idPedido) {
         Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser excluídos");
@@ -368,8 +362,7 @@ public class PedidoService {
         return chefs;
     }
 
-    //aloca o item do pedido em preparo a um único chef de cozinha (RF-016), que pode ser trocado enquanto
-    //o item não estiver pronto (RN37 e RN38).
+    //aloca o item do pedido em preparo a um chef de cozinha.
     @Transactional
     public ItemKanbanResponse alocarChef(Integer idItem, AlocarChefRequest request) {
         ItemPedido item = itemPedidoRepository.findById(idItem).orElse(null);
@@ -474,8 +467,7 @@ public class PedidoService {
         eventos.publishEvent(new KanbanAlteradoEvento());
     }
 
-    //grava a solicitação do tipo informado feita pelo garçom dono do pedido durante o Tempo de Confirmação
-    //(RN31 e RN32) e avisa os gestores de pedidos.
+    //grava a solicitação de edição ou exclusão do garçom e avisa os gestores.
     private SolicitacaoEdicaoResponse registrarSolicitacao(Integer idPedido, SolicitacaoEdicaoRequest request,
                                                            UsuarioTokenDTO solicitante, String tipo) {
         Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
@@ -561,8 +553,7 @@ public class PedidoService {
         itemPedidoRepository.save(item);
     }
 
-    //depois da edição, devolve à cozinha o pedido que ganhou itens a preparar ou marca como pronto o pedido em
-    //preparo que ficou só com itens prontos, avisando o garçom.
+    //atualiza o status do pedido na cozinha depois da edição.
     private void atualizarStatusAposEdicao(Pedido pedido, Integer idGestor) {
         String status = pedido.getStatus();
         if ("AGUARDANDO_CONFIRMACAO".equals(status)) {

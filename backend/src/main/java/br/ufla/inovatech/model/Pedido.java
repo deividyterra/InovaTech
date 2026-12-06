@@ -7,8 +7,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-//o update grava só as colunas alteradas, para a confirmação automática (que muda o status) e a edição do
-//gestor (que muda o editor) não apagarem uma a alteração da outra quando acontecem ao mesmo tempo.
 @Entity
 @Table(name = "pedido")
 @DynamicUpdate

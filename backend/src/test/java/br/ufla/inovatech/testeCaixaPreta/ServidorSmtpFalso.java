@@ -19,14 +19,11 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-//servidor SMTP mínimo usado nos testes de caixa-preta: aceita qualquer e-mail, sem autenticação, e guarda as
-//mensagens recebidas. Assim os testes conferem o e-mail que a API mandou ao usuário sem um servidor de e-mail real.
 public final class ServidorSmtpFalso {
 
     private static final List<Mensagem> recebidas = new CopyOnWriteArrayList<>();
     private static ServerSocket servidor;
 
-    //mensagem recebida: o remetente e os destinatários do envelope SMTP e o conteúdo bruto (cabeçalhos e corpo).
     public record Mensagem(String de, List<String> para, String conteudo) {
 
         //interpreta o conteúdo como um e-mail, decodificando assunto e corpo.
@@ -70,7 +67,6 @@ public final class ServidorSmtpFalso {
             try {
                 servidor.close();
             } catch (IOException e) {
-                // o servidor já estava fechado
             }
             servidor = null;
         }
@@ -158,7 +154,6 @@ public final class ServidorSmtpFalso {
                 }
             }
         } catch (IOException e) {
-            // conexão encerrada pelo cliente
         }
     }
 
