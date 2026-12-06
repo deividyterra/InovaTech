@@ -1,13 +1,17 @@
 package br.ufla.inovatech.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+//o update grava só as colunas alteradas, para a confirmação automática (que muda o status) e a edição do
+//gestor (que muda o editor) não apagarem uma a alteração da outra quando acontecem ao mesmo tempo.
 @Entity
 @Table(name = "pedido")
+@DynamicUpdate
 public class Pedido {
 
     @Id
@@ -30,6 +34,11 @@ public class Pedido {
     private LocalDateTime entregueEm;
     @Column(name = "encerrado_em")
     private LocalDateTime encerradoEm;
+    @ManyToOne
+    @JoinColumn(name = "id_ultimo_editor")
+    private Usuario ultimoEditor;
+    @Column(name = "editado_em")
+    private LocalDateTime editadoEm;
     @OneToMany(mappedBy = "pedido")
     @OrderBy("id")
     private List<ItemPedido> itens = new ArrayList<>();
@@ -117,6 +126,26 @@ public class Pedido {
     //altera a data de encerramento do pedido.
     public void setEncerradoEm(LocalDateTime encerradoEm) {
         this.encerradoEm = encerradoEm;
+    }
+
+    //retorna o Gestor de Pedidos que fez a última edição do pedido.
+    public Usuario getUltimoEditor() {
+        return ultimoEditor;
+    }
+
+    //altera o Gestor de Pedidos que fez a última edição do pedido.
+    public void setUltimoEditor(Usuario ultimoEditor) {
+        this.ultimoEditor = ultimoEditor;
+    }
+
+    //retorna a data da última edição do pedido.
+    public LocalDateTime getEditadoEm() {
+        return editadoEm;
+    }
+
+    //altera a data da última edição do pedido.
+    public void setEditadoEm(LocalDateTime editadoEm) {
+        this.editadoEm = editadoEm;
     }
 
     //retorna os itens do pedido ordenados pelo id.

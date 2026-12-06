@@ -27,4 +27,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
 
     //lista os usuários que têm o perfil informado.
     List<Usuario> findByPerfil(String perfil);
+
+    //lista os usuários que têm o perfil informado, ordenados por nome.
+    List<Usuario> findByPerfilOrderByNomeAsc(String perfil);
 }

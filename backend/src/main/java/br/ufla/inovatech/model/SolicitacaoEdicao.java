@@ -22,6 +22,7 @@ public class SolicitacaoEdicao {
     @JoinColumn(name = "id_gestor")
     private Usuario gestor;
     private String descricao;
+    private String tipo = "EDICAO";
     private String status;
     @Column(name = "criada_em")
     private LocalDateTime criadaEm;
@@ -71,6 +72,16 @@ public class SolicitacaoEdicao {
     //altera a alteração pedida pelo garçom.
     public void setDescricao(String descricao) {
         this.descricao = descricao;
+    }
+
+    //retorna o tipo da solicitação: EDICAO ou EXCLUSAO do pedido.
+    public String getTipo() {
+        return tipo;
+    }
+
+    //altera o tipo da solicitação.
+    public void setTipo(String tipo) {
+        this.tipo = tipo;
     }
 
     //retorna a situação da solicitação.

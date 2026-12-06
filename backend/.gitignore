@@ -1,4 +1,7 @@
 HELP.md
+
+### Credenciais locais (conta de e-mail etc.), nunca versionar ###
+.env
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

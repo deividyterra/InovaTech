@@ -1,12 +1,15 @@
 package br.ufla.inovatech.repository;
 
 import br.ufla.inovatech.model.Pedido;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
@@ -23,4 +26,9 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     @Query("SELECT p FROM Pedido p WHERE p.status = :status AND p.criadoEm >= :inicio AND p.criadoEm < :fim ORDER BY p.criadoEm")
     List<Pedido> buscarPorStatusNoPeriodo(@Param("status") String status, @Param("inicio") LocalDateTime inicio,
                                           @Param("fim") LocalDateTime fim);
+
+    //busca o pedido e o bloqueia até o fim da transação, para que duas alterações não o modifiquem ao mesmo tempo.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Pedido p WHERE p.id = :id")
+    Optional<Pedido> bloquear(@Param("id") Integer id);
 }
