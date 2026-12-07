@@ -366,13 +366,13 @@ VALUES (
     TRUE,
     TRUE
 ),
-	('Marina Costa',      '11122233344', 'marina.costa@padrebueno.com',      'marina.costa',      '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'ADMINISTRADOR',  FALSE, TRUE),
-    ('Rafael Mendes',     '22233344455', 'rafael.mendes@padrebueno.com',     'rafael.mendes',     '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GESTOR_PEDIDOS', FALSE, TRUE),
-    ('Clara Nunes',       '33344455566', 'clara.nunes@padrebueno.com',       'clara.nunes',       '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GARCOM',         FALSE, TRUE),
-    ('Pedro Silva',       '44455566677', 'pedro.silva@padrebueno.com',       'pedro.silva',       '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GARCOM',         FALSE, TRUE),
-    ('Beatriz Oliveira',  '55566677788', 'beatriz.oliveira@padrebueno.com',  'beatriz.oliveira',  '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CHEF_COZINHA',   FALSE, TRUE),
-    ('André Lima',        '66677788899', 'andre.lima@padrebueno.com',        'andre.lima',        '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CHEF_COZINHA',   FALSE, TRUE),
-    ('Fernanda Ribeiro',  '77788899900', 'fernanda.ribeiro@padrebueno.com',  'fernanda.ribeiro',  '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CAIXA',          FALSE, TRUE)
+	('Marina Costa',      '11122233344', 'marina.costa@padrebueno.com',      'marina.costa',      '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'ADMINISTRADOR',  FALSE, TRUE),
+    ('Rafael Mendes',     '22233344455', 'rafael.mendes@padrebueno.com',     'rafael.mendes',     '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'GESTOR_PEDIDOS', FALSE, TRUE),
+    ('Clara Nunes',       '33344455566', 'clara.nunes@padrebueno.com',       'clara.nunes',       '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'GARCOM',         FALSE, TRUE),
+    ('Pedro Silva',       '44455566677', 'pedro.silva@padrebueno.com',       'pedro.silva',       '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'GARCOM',         FALSE, TRUE),
+    ('Beatriz Oliveira',  '55566677788', 'beatriz.oliveira@padrebueno.com',  'beatriz.oliveira',  '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'CHEF_COZINHA',   FALSE, TRUE),
+    ('André Lima',        '66677788899', 'andre.lima@padrebueno.com',        'andre.lima',        '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'CHEF_COZINHA',   FALSE, TRUE),
+    ('Fernanda Ribeiro',  '77788899900', 'fernanda.ribeiro@padrebueno.com',  'fernanda.ribeiro',  '$2a$10$dZ5.D3xhKVsw.W3fXdmRfOBEtQEAMxrXN1pg4J9nAWbxmbgxv8CZm', 'CAIXA',          FALSE, TRUE)
 	
 ON CONFLICT (login_usuario) DO NOTHING;
 
