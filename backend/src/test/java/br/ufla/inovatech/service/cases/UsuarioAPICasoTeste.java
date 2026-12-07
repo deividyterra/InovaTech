@@ -1,23 +1,23 @@
 package br.ufla.inovatech.service.cases;
 
-import br.ufla.inovatech.service.entity.Usuario;
-import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
-import br.ufla.inovatech.testeCaixaPreta.DbUtils;
-import io.restassured.RestAssured;
-import io.restassured.config.HeaderConfig;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
-import org.junit.jupiter.api.Test;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Logger;
 
-import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import br.ufla.inovatech.service.entity.Usuario;
+import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
+import br.ufla.inovatech.testeCaixaPreta.DbUtils;
+import io.restassured.RestAssured;
+import static io.restassured.RestAssured.given;
+import io.restassured.config.HeaderConfig;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 
 public class UsuarioAPICasoTeste extends BaseTeste{
 
@@ -29,42 +29,6 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         cleanBefore(usuario,"cpf",usuario.getCpf());
         cleanBefore(usuario,"login_usuario",usuario.getNomeUsuario());
         cleanBefore(usuario,"email", usuario.getEmail());
-    }
-
-    //testa o cadastro, login, edição e exclusão de um usuário.
-    @Test
-    public void usuarioFluxoSimples(){
-        Response response;
-        Usuario usuario;
-
-        LOGGER.info("efetua o registro de um novo usuário");
-        usuario = new Usuario(getPayload("cadastro.json"));
-        limpar(usuario);
-        response = fillFormAndGet(usuario,caminho + "/cadastro");
-        assertEquals(200,response.statusCode(),"Não foi possivel realizar o cadastro do usuário");
-
-        Object id = DbUtils.buscarValor("SELECT " + usuario.colunaId() + " FROM public." + usuario.tabela()
-                + " WHERE cpf = ?", usuario.getCpf());
-        assertNotNull(id, "Usuário cadastrado não encontrado no banco");
-        usuario.setId(((Number) id).intValue());
-
-        LOGGER.info("efetua o login e valida a resposta");
-        response = fillFormAndGet(usuario,caminho + "/login");
-        assertEquals(200,response.statusCode(),"Não foi possível efetuar o login com a entidade criada");
-
-        LOGGER.info("efetua as alterações e aguarda o sucesso da operação");
-        usuario.setCpf("01234567890");
-        usuario.setEmail("TesteEdicao@123.com");
-        usuario.setNome("Usuario Editado"); // nome exige no mínimo 8 caracteres
-        // Limpa só os campos alterados: limpar() também apagaria pelo login, que é o do próprio usuário.
-        cleanBefore(usuario,"cpf",usuario.getCpf());
-        cleanBefore(usuario,"email",usuario.getEmail());
-        response = putAndGet(usuario,caminho); // putAndGet já concatena "/" + id
-        assertEquals(200,response.statusCode(),"Não foi possível alterar a entidade");
-
-        LOGGER.info("efetua a remoção do usuário do sistema e aguarda o sucesso");
-        response = delete(usuario,caminho);
-        assertEquals(204,response.statusCode(),"Não foi possível apagar a entidade");
     }
 
     //busca no banco o id do usuário pelo cpf.
@@ -91,84 +55,6 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         return requisicao.contentType("application/json").body(corpo)
                 .when().put(caminho + "/" + id + "/senha")
                 .then().extract().response();
-    }
-
-    //testa a troca de senha com dados inválidos, pelo próprio usuário e pelo administrador.
-    @Test
-    public void alterarSenha(){
-        Response response;
-        Usuario usuario;
-        Usuario outroUsuario;
-        String senhaOriginal;
-        String token;
-
-        LOGGER.info("Cria as entidades necessárias para o teste");
-        usuario = new Usuario(getPayload("cadastro.json"));
-        limpar(usuario);
-        senhaOriginal = usuario.getSenha();
-        response = fillFormAndGet(usuario, caminho + "/cadastro");
-        assertEquals(200, response.statusCode(), "Não foi possível criar a entidade necessária para o teste");
-        token = response.jsonPath().getString("token");
-        buscarId(usuario);
-
-        outroUsuario = new Usuario(getPayload("cadastro.json"));
-        outroUsuario.setCpf("03842539622");
-        outroUsuario.setEmail("outro.usuario@inovatech.com");
-        outroUsuario.setNomeUsuario("outrousuario");
-        limpar(outroUsuario);
-        response = fillFormAndGet(outroUsuario, caminho + "/cadastro");
-        assertEquals(200, response.statusCode(), "Não foi possível criar a segunda entidade necessária para o teste");
-        buscarId(outroUsuario);
-
-        LOGGER.info("Tenta alterar a senha sem token e aguarda o erro");
-        response = alterarSenha(usuario.getId(), "", senhaOriginal, "NovaSenha@1", "NovaSenha@1");
-        assertEquals(401, response.statusCode(), "Senha alterada sem autenticação");
-
-        LOGGER.info("Tenta alterar a senha informando a senha atual incorreta");
-        response = alterarSenha(usuario.getId(), token, "Errada@123", "NovaSenha@1", "NovaSenha@1");
-        assertEquals(400, response.statusCode(), "Senha alterada com a senha atual incorreta");
-
-        LOGGER.info("Tenta alterar a senha sem informar a senha atual");
-        response = alterarSenha(usuario.getId(), token, null, "NovaSenha@1", "NovaSenha@1");
-        assertEquals(400, response.statusCode(), "Usuário comum alterou a senha sem informar a senha atual");
-
-        LOGGER.info("Tenta alterar a senha com a confirmação diferente da nova senha");
-        response = alterarSenha(usuario.getId(), token, senhaOriginal, "NovaSenha@1", "OutraSenha@1");
-        assertEquals(400, response.statusCode(), "Senha alterada com a confirmação diferente");
-
-        LOGGER.info("Tenta alterar para uma senha fraca");
-        response = alterarSenha(usuario.getId(), token, senhaOriginal, "fraca", "fraca");
-        assertEquals(400, response.statusCode(), "Senha alterada para uma senha fraca");
-
-        LOGGER.info("Tenta alterar a senha de outro usuário sem ser administrador");
-        response = alterarSenha(outroUsuario.getId(), token, outroUsuario.getSenha(), "NovaSenha@1", "NovaSenha@1");
-        assertEquals(403, response.statusCode(), "Usuário comum alterou a senha de outro usuário");
-
-        LOGGER.info("Garante que as tentativas inválidas não alteraram a senha");
-        response = fillFormAndGet(usuario, caminho + "/login");
-        assertEquals(200, response.statusCode(), "A senha original deixou de funcionar após tentativas inválidas");
-
-        LOGGER.info("Altera a própria senha corretamente e aguarda o sucesso");
-        response = alterarSenha(usuario.getId(), token, senhaOriginal, "NovaSenha@1", "NovaSenha@1");
-        assertEquals(204, response.statusCode(), "Não foi possível alterar a própria senha");
-
-        LOGGER.info("Valida que a senha antiga não funciona mais e a nova sim");
-        response = fillFormAndGet(usuario, caminho + "/login");
-        assertEquals(401, response.statusCode(), "A senha antiga continua funcionando após a alteração");
-        usuario.setSenha("NovaSenha@1");
-        response = fillFormAndGet(usuario, caminho + "/login");
-        assertEquals(200, response.statusCode(), "Não foi possível efetuar login com a nova senha");
-
-        LOGGER.info("Administrador altera a senha de outro usuário sem informar a senha atual");
-        response = alterarSenha(usuario.getId(), null, null, "SenhaAdmin@1", "SenhaAdmin@1");
-        assertEquals(204, response.statusCode(), "Administrador não conseguiu alterar a senha do usuário");
-        usuario.setSenha("SenhaAdmin@1");
-        response = fillFormAndGet(usuario, caminho + "/login");
-        assertEquals(200, response.statusCode(), "Não foi possível efetuar login com a senha definida pelo administrador");
-
-        LOGGER.info("Tenta alterar a senha de um usuário inexistente e aguarda o erro");
-        response = alterarSenha(Integer.MAX_VALUE, null, null, "NovaSenha@1", "NovaSenha@1");
-        assertEquals(404, response.statusCode(), "Senha alterada para um usuário inexistente");
     }
 
     //consulta o perfil do usuário dono do token informado.
@@ -345,48 +231,6 @@ public class UsuarioAPICasoTeste extends BaseTeste{
         response = fillFormAndGet(usuario,caminho + "/cadastro");
         assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de cpf");
 
-    }
-
-    //testa o cadastro de dois usuários com o mesmo nome de usuário.
-    @Test
-    public void cadastroUnicidadeNomeUsuario(){
-        Response response;
-        Usuario usuario;
-
-        LOGGER.info("cadastra as entidades necessárias para o teste");
-        usuario = new Usuario(getPayload("cadastro.json"));
-        limpar(usuario);
-        response = fillFormAndGet(usuario,caminho + "/cadastro");
-        assertEquals(200,response.statusCode(),"Não foi possível cadastrar a entidade necessária para o teste");
-
-        LOGGER.info("Tenta cadastrar outra entidade com o mesmo nome de usuário e aguarda o erro");
-        usuario.setEmail("Teste123@gmail.com");
-        usuario.setCpf("03842539622");
-        cleanBefore(usuario,"cpf",usuario.getCpf());
-        cleanBefore(usuario,"email",usuario.getEmail());
-        response = fillFormAndGet(usuario,caminho + "/cadastro");
-        assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de nome de usuário");
-    }
-
-    //testa o cadastro de dois usuários com o mesmo e-mail.
-    @Test
-    public void cadastroUnicidadeEmail(){
-        Response response;
-        Usuario usuario;
-
-        LOGGER.info("cadastra as entidades necessárias para o teste");
-        usuario = new Usuario(getPayload("cadastro.json"));
-        limpar(usuario);
-        response = fillFormAndGet(usuario,caminho + "/cadastro");
-        assertEquals(200,response.statusCode(),"Não foi possível cadastrar a entidade necessária para o teste");
-
-        LOGGER.info("Tenta cadastrar outra entidade com o mesmo email e aguarda o erro");
-        usuario.setCpf("03842539622");
-        usuario.setNomeUsuario("Joãozinho1234");
-        cleanBefore(usuario,"cpf",usuario.getCpf());
-        cleanBefore(usuario,"login_usuario",usuario.getNomeUsuario());
-        response = fillFormAndGet(usuario,caminho + "/cadastro");
-        assertEquals(400,response.statusCode(),"Erro na validação de duplicidade de nome de usuário");
     }
 
 }

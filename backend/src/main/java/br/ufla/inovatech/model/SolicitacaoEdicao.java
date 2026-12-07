@@ -1,15 +1,24 @@
 package br.ufla.inovatech.model;
 
-import jakarta.persistence.*;
-
 import java.time.LocalDateTime;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.SequenceGenerator;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "solicitacao_edicao")
 public class SolicitacaoEdicao {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "solicitacao_id")
+    @SequenceGenerator(name = "solicitacao_id", sequenceName = "solicitacao_id_seq", allocationSize = 1)
     @Column(name = "id_solicitacao")
     private Integer id;
     @ManyToOne
@@ -34,7 +43,6 @@ public class SolicitacaoEdicao {
     @Column(name = "nome_comanda_nova")
     private String nomeComandaNova;
 
-    private String tipo = "EDICAO";
     private String status;
     @Column(name = "criada_em")
     private LocalDateTime criadaEm;
@@ -114,16 +122,6 @@ public class SolicitacaoEdicao {
     //altera o novo nome do cliente pedido pelo garçom.
     public void setNomeComandaNova(String nomeComandaNova) {
         this.nomeComandaNova = nomeComandaNova;
-    }
-
-    //retorna o tipo da solicitação: EDICAO ou EXCLUSAO do pedido.
-    public String getTipo() {
-        return tipo;
-    }
-
-    //altera o tipo da solicitação.
-    public void setTipo(String tipo) {
-        this.tipo = tipo;
     }
 
     //retorna a situação da solicitação.

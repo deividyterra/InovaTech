@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -43,6 +44,7 @@ import br.ufla.inovatech.model.Pagamento;
 import br.ufla.inovatech.model.Pedido;
 import br.ufla.inovatech.model.Prato;
 import br.ufla.inovatech.model.SolicitacaoEdicao;
+import br.ufla.inovatech.model.SolicitacaoExclusao;
 import br.ufla.inovatech.model.Usuario;
 import br.ufla.inovatech.repository.HistoricoStatusRepository;
 import br.ufla.inovatech.repository.ItemPedidoRepository;
@@ -50,6 +52,7 @@ import br.ufla.inovatech.repository.PagamentoRepository;
 import br.ufla.inovatech.repository.PedidoRepository;
 import br.ufla.inovatech.repository.PratoRepository;
 import br.ufla.inovatech.repository.SolicitacaoEdicaoRepository;
+import br.ufla.inovatech.repository.SolicitacaoExclusaoRepository;
 import br.ufla.inovatech.repository.UsuarioRepository;
 
 @Service
@@ -60,6 +63,7 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final ItemPedidoRepository itemPedidoRepository;
     private final SolicitacaoEdicaoRepository solicitacaoEdicaoRepository;
+    private final SolicitacaoExclusaoRepository solicitacaoExclusaoRepository;
     private final HistoricoStatusRepository historicoStatusRepository;
     private final PagamentoRepository pagamentoRepository;
     private final PratoRepository pratoRepository;
@@ -74,6 +78,7 @@ public class PedidoService {
     public PedidoService(PedidoRepository pedidoRepository,
                          ItemPedidoRepository itemPedidoRepository,
                          SolicitacaoEdicaoRepository solicitacaoEdicaoRepository,
+                         SolicitacaoExclusaoRepository solicitacaoExclusaoRepository,
                          HistoricoStatusRepository historicoStatusRepository,
                          PagamentoRepository pagamentoRepository,
                          PratoRepository pratoRepository,
@@ -86,6 +91,7 @@ public class PedidoService {
         this.pedidoRepository = pedidoRepository;
         this.itemPedidoRepository = itemPedidoRepository;
         this.solicitacaoEdicaoRepository = solicitacaoEdicaoRepository;
+        this.solicitacaoExclusaoRepository = solicitacaoExclusaoRepository;
         this.historicoStatusRepository = historicoStatusRepository;
         this.pagamentoRepository = pagamentoRepository;
         this.pratoRepository = pratoRepository;
@@ -235,7 +241,16 @@ public class PedidoService {
     //grava a solicitação de exclusão do garçom dono do pedido e avisa os gestores de pedidos (RF-015).
     @Transactional
     public SolicitacaoEdicaoResponse solicitarExclusao(Integer idPedido, SolicitacaoEdicaoRequest request, UsuarioTokenDTO solicitante) {
-        return registrarSolicitacao(idPedido, request, solicitante, "EXCLUSAO");
+        Pedido pedido = buscarPedidoParaSolicitacao(idPedido, solicitante, "a exclusão");
+        SolicitacaoExclusao solicitacao = new SolicitacaoExclusao();
+        solicitacao.setPedido(pedido);
+        solicitacao.setGarcom(pedido.getGarcom());
+        solicitacao.setDescricao(request.descricao());
+        solicitacao.setStatus("PENDENTE");
+        solicitacao.setCriadaEm(LocalDateTime.now());
+        solicitacaoExclusaoRepository.save(solicitacao);
+        notificacaoService.notificarSolicitacaoExclusao(solicitacao);
+        return paraSolicitacaoResponse(solicitacao);
     }
 
     //lista ao gestor de pedidos as solicitações de edição e de exclusão que ainda aguardam resposta.
@@ -245,6 +260,10 @@ public class PedidoService {
         for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByStatusOrderByCriadaEmAsc("PENDENTE")) {
             responses.add(paraSolicitacaoResponse(s));
         }
+        for (SolicitacaoExclusao s : solicitacaoExclusaoRepository.findByStatusOrderByCriadaEmAsc("PENDENTE")) {
+            responses.add(paraSolicitacaoResponse(s));
+        }
+        responses.sort(Comparator.comparing(SolicitacaoEdicaoResponse::criadaEm));
         return responses;
     }
 
@@ -252,16 +271,24 @@ public class PedidoService {
     @Transactional
     public SolicitacaoEdicaoResponse recusarSolicitacao(Integer idSolicitacao, UsuarioTokenDTO gestor) {
         SolicitacaoEdicao solicitacao = solicitacaoEdicaoRepository.findById(idSolicitacao).orElse(null);
-        if (solicitacao == null) {
+        if (solicitacao != null) {
+            if (!"PENDENTE".equals(solicitacao.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
+            }
+            responderSolicitacao(solicitacao, "RECUSADA", gestor.id());
+            encerrarSolicitacoesRespondidas(solicitacao.getPedido().getId());
+            return paraSolicitacaoResponse(solicitacao);
+        }
+        SolicitacaoExclusao exclusao = solicitacaoExclusaoRepository.findById(idSolicitacao).orElse(null);
+        if (exclusao == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada");
         }
-        if (!"PENDENTE".equals(solicitacao.getStatus())) {
+        if (!"PENDENTE".equals(exclusao.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
         }
-
-        responderSolicitacao(solicitacao, "RECUSADA", gestor.id());
-        encerrarSolicitacoesRespondidas(solicitacao.getPedido().getId());
-        return paraSolicitacaoResponse(solicitacao);
+        responderSolicitacao(exclusao, "RECUSADA", gestor.id());
+        encerrarSolicitacoesRespondidas(exclusao.getPedido().getId());
+        return paraSolicitacaoResponse(exclusao);
     }
 
     //aplica a edição do gestor no pedido e aceita as solicitações de edição que estavam pendentes.
@@ -270,7 +297,7 @@ public class PedidoService {
         Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser editados");
         LocalDateTime agora = aplicarEdicao(pedido, request, gestor);
 
-        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByPedidoIdAndTipoAndStatus(pedido.getId(), "EDICAO", "PENDENTE")) {
+        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByPedidoIdAndStatus(pedido.getId(), "PENDENTE")) {
             responderSolicitacao(s, "ACEITA", gestor.id());
         }
         encerrarSolicitacoesRespondidas(pedido.getId());
@@ -285,14 +312,18 @@ public class PedidoService {
     public SolicitacaoEdicaoResponse aceitarSolicitacao(Integer idSolicitacao, UsuarioTokenDTO gestor) {
         SolicitacaoEdicao solicitacao = solicitacaoEdicaoRepository.findById(idSolicitacao).orElse(null);
         if (solicitacao == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada");
+            SolicitacaoExclusao exclusao = solicitacaoExclusaoRepository.findById(idSolicitacao).orElse(null);
+            if (exclusao == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada");
+            }
+            if (!"PENDENTE".equals(exclusao.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Para aceitar uma Solicitação de exclusão, exclua o Pedido");
         }
         if (!"PENDENTE".equals(solicitacao.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
-        }
-        if ("EXCLUSAO".equals(solicitacao.getTipo())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Para aceitar uma Solicitação de exclusão, exclua o Pedido");
         }
         boolean trocaPrato = solicitacao.getPratoNovo() != null;
         if (!trocaPrato && solicitacao.getNomeComandaNova() == null) {
@@ -329,7 +360,7 @@ public class PedidoService {
 
         eventos.publishEvent(new KanbanAlteradoEvento());
         //responde com a alteração como foi pedida (prato e nome anteriores e novos).
-        return new SolicitacaoEdicaoResponse(solicitacao.getId(), pedido.getId(), solicitacao.getTipo(),
+        return new SolicitacaoEdicaoResponse(solicitacao.getId(), pedido.getId(), "EDICAO",
                 solicitacao.getGarcom().getNome(), solicitacao.getDescricao(), solicitacao.getStatus(), solicitacao.getCriadaEm(),
                 idItemTrocado, pratoTrocado,
                 trocaPrato ? solicitacao.getPratoNovo().getId() : null,
@@ -571,26 +602,13 @@ public class PedidoService {
     //grava a solicitação de edição ou exclusão do garçom e avisa os gestores.
     private SolicitacaoEdicaoResponse registrarSolicitacao(Integer idPedido, SolicitacaoEdicaoRequest request,
                                                            UsuarioTokenDTO solicitante, String tipo) {
-        Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
-        if (pedido == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
-        }
-        if (!pedido.getGarcom().getId().equals(solicitante.id())) {
-            String acao = "EXCLUSAO".equals(tipo) ? "a exclusão" : "a edição";
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você só pode solicitar " + acao + " dos seus próprios pedidos");
-        }
-        if (!emTempoDeConfirmacao(pedido)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Pedido já seguiu para a Cozinha");
-        }
+        Pedido pedido = buscarPedidoParaSolicitacao(idPedido, solicitante, "a edição");
 
         SolicitacaoEdicao solicitacao = new SolicitacaoEdicao();
         solicitacao.setPedido(pedido);
         solicitacao.setGarcom(pedido.getGarcom());
         solicitacao.setDescricao(request.descricao());
-        solicitacao.setTipo(tipo);
-        if ("EDICAO".equals(tipo)) {
-            preencherAlteracao(solicitacao, pedido, request);
-        }
+        preencherAlteracao(solicitacao, pedido, request);
         solicitacao.setStatus("PENDENTE");
         solicitacao.setCriadaEm(LocalDateTime.now());
         solicitacaoEdicaoRepository.save(solicitacao);
@@ -598,6 +616,21 @@ public class PedidoService {
         notificacaoService.notificarSolicitacaoEdicao(solicitacao);
 
         return paraSolicitacaoResponse(solicitacao);
+    }
+
+    private Pedido buscarPedidoParaSolicitacao(Integer idPedido, UsuarioTokenDTO solicitante, String acao) {
+        Pedido pedido = pedidoRepository.findById(idPedido).orElse(null);
+        if (pedido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido não encontrado");
+        }
+        if (!pedido.getGarcom().getId().equals(solicitante.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Você só pode solicitar " + acao + " dos seus próprios pedidos");
+        }
+        if (!emTempoDeConfirmacao(pedido)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Pedido já seguiu para a Cozinha");
+        }
+        return pedido;
     }
 
     //grava a resposta do gestor de pedidos na solicitação.
@@ -608,9 +641,17 @@ public class PedidoService {
         solicitacaoEdicaoRepository.save(solicitacao);
     }
 
+    private void responderSolicitacao(SolicitacaoExclusao solicitacao, String status, Integer idGestor) {
+        solicitacao.setStatus(status);
+        solicitacao.setGestor(usuarioRepository.getReferenceById(idGestor));
+        solicitacao.setRespondidaEm(LocalDateTime.now());
+        solicitacaoExclusaoRepository.save(solicitacao);
+    }
+
     //quando o pedido não tem mais solicitações pendentes, tira os avisos de solicitação dos gestores.
     private void encerrarSolicitacoesRespondidas(Integer idPedido) {
-        if (!solicitacaoEdicaoRepository.existsByPedidoIdAndStatus(idPedido, "PENDENTE")) {
+        if (!solicitacaoEdicaoRepository.existsByPedidoIdAndStatus(idPedido, "PENDENTE")
+            && !solicitacaoExclusaoRepository.existsByPedidoIdAndStatus(idPedido, "PENDENTE")) {
             notificacaoService.encerrarSolicitacoes(idPedido);
         }
     }
@@ -742,7 +783,7 @@ public class PedidoService {
     private SolicitacaoEdicaoResponse paraSolicitacaoResponse(SolicitacaoEdicao s) {
         ItemPedido item = s.getItem();
         Prato pratoNovo = s.getPratoNovo();
-        return new SolicitacaoEdicaoResponse(s.getId(), s.getPedido().getId(), s.getTipo(), s.getGarcom().getNome(),
+        return new SolicitacaoEdicaoResponse(s.getId(), s.getPedido().getId(), "EDICAO", s.getGarcom().getNome(),
                 s.getDescricao(), s.getStatus(), s.getCriadaEm(),
                 item != null ? item.getId() : null,
                 item != null ? item.getPrato().getNome() : null,
@@ -750,6 +791,12 @@ public class PedidoService {
                 pratoNovo != null ? pratoNovo.getNome() : null,
                 s.getPedido().getNomeComanda(),
                 s.getNomeComandaNova());
+    }
+
+    private SolicitacaoEdicaoResponse paraSolicitacaoResponse(SolicitacaoExclusao s) {
+        return new SolicitacaoEdicaoResponse(s.getId(), s.getPedido().getId(), "EXCLUSAO", s.getGarcom().getNome(),
+                s.getDescricao(), s.getStatus(), s.getCriadaEm(), null, null, null, null,
+                s.getPedido().getNomeComanda(), null);
     }
 
     //valida e guarda a alteração pedida pelo garçom: troca do prato de um item e/ou novo nome do cliente.

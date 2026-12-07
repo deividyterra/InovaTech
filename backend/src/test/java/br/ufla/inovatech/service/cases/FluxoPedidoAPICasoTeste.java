@@ -762,8 +762,8 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(201, response.statusCode(), "Não foi possível solicitar a exclusão do pedido");
         assertEquals("EXCLUSAO", response.jsonPath().getString("tipo"), "Solicitação não ficou com o tipo exclusão");
         assertEquals("PENDENTE", response.jsonPath().getString("status"), "Solicitação de exclusão não ficou pendente");
-        assertEquals("EXCLUSAO", DbUtils.buscarValor("SELECT tipo FROM public.solicitacao_edicao WHERE id_pedido = ?", pedido),
-                "Solicitação de exclusão não foi gravada");
+        assertEquals(1, contar("SELECT COUNT(*) FROM public.solicitacao_exclusao WHERE id_pedido = ?", pedido),
+            "Solicitação de exclusão não foi gravada");
 
         LOGGER.info("Valida que o gestor vê a solicitação na lista de pendentes e recebe o aviso");
         response = solicitacoesPendentes(token(GESTOR));
@@ -785,7 +785,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(0, contar("SELECT COUNT(*) FROM public.pedido WHERE id_pedido = ?", pedido), "Pedido excluído continua no banco");
         assertEquals(0, contar("SELECT COUNT(*) FROM public.item_pedido WHERE id_pedido = ?", pedido), "Itens do pedido excluído continuam no banco");
         assertEquals(0, contar("SELECT COUNT(*) FROM public.historico_status WHERE id_pedido = ?", pedido), "Histórico do pedido excluído continua");
-        assertEquals(0, contar("SELECT COUNT(*) FROM public.solicitacao_edicao WHERE id_pedido = ?", pedido), "Solicitação do pedido excluído continua");
+        assertEquals(0, contar("SELECT COUNT(*) FROM public.solicitacao_exclusao WHERE id_pedido = ?", pedido), "Solicitação do pedido excluído continua");
 
         LOGGER.info("Valida que os ingredientes do pedido excluído não voltaram ao estoque");
         assertMesmoValor("0.800", estoque(idArroz), "Arroz voltou ao estoque com a exclusão do pedido");
@@ -860,7 +860,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
                 "Exclusão solicitada para pedido inexistente");
 
         LOGGER.info("Garante que nenhuma solicitação foi gravada");
-        assertEquals(0, contar("SELECT COUNT(*) FROM public.solicitacao_edicao WHERE id_pedido IN (?, ?, ?)", pedido, emPreparo, expirado),
+        assertEquals(0, contar("SELECT COUNT(*) FROM public.solicitacao_exclusao WHERE id_pedido IN (?, ?, ?)", pedido, emPreparo, expirado),
                 "Solicitação inválida foi gravada");
     }
 

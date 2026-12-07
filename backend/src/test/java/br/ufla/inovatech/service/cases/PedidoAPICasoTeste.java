@@ -93,6 +93,8 @@ public class PedidoAPICasoTeste extends BaseTeste {
                 + " OR id_pedido IN (SELECT id_pedido FROM public.pedido WHERE id_garcom IN " + filtro + ")",
                 cpf, login, email, cpf, login, email);
         DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + filtro, cpf, login, email);
+        DbUtils.executar("UPDATE public.pedido SET id_ultimo_editor = NULL WHERE id_ultimo_editor IN " + filtro,
+            cpf, login, email);
         DbUtils.executar("UPDATE public.pedido SET id_gestor_responsavel = NULL WHERE id_gestor_responsavel IN " + filtro,
             cpf, login, email);
         DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + filtro, cpf, login, email);

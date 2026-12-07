@@ -5,8 +5,10 @@
 -- =====================================================================
 -- 1. Limpeza do Banco
 -- =====================================================================
-DROP TABLE IF EXISTS historico_status, notificacao, pagamento, solicitacao_edicao, item_pedido, pedido,
+DROP TABLE IF EXISTS historico_status, notificacao, pagamento, solicitacao_exclusao, solicitacao_edicao, item_pedido, pedido,
                      prato_ingrediente, ingrediente, prato, usuario CASCADE;
+DROP SEQUENCE IF EXISTS solicitacao_id_seq;
+CREATE SEQUENCE solicitacao_id_seq;
 
 -- =====================================================================
 -- 2. TABELAS
@@ -182,7 +184,7 @@ CREATE TABLE item_pedido (
 
 
 CREATE TABLE solicitacao_edicao (
-    id_solicitacao INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_solicitacao INT PRIMARY KEY DEFAULT nextval('solicitacao_id_seq'),
 
     id_pedido INT NOT NULL,
     id_garcom INT NOT NULL,
@@ -195,15 +197,6 @@ CREATE TABLE solicitacao_edicao (
     id_item INT,
     id_prato_novo INT,
     nome_comanda_nova VARCHAR(100),
-
-    -- EDICAO: o Garçom pede a alteração do Pedido (RF-014); EXCLUSAO: pede a exclusão (RF-015)
-    tipo VARCHAR(10) NOT NULL DEFAULT 'EDICAO'
-        CHECK (
-            tipo IN (
-                'EDICAO',
-                'EXCLUSAO'
-            )
-        ),
 
     status VARCHAR(10) NOT NULL DEFAULT 'PENDENTE'
         CHECK (
@@ -242,6 +235,29 @@ CREATE TABLE solicitacao_edicao (
 
     -- solicitação pendente não tem data de resposta; as demais precisam ter
     CONSTRAINT chk_solicitacao_resposta
+        CHECK (
+            (status = 'PENDENTE' AND respondida_em IS NULL)
+            OR (status <> 'PENDENTE' AND respondida_em IS NOT NULL)
+        )
+);
+
+CREATE TABLE solicitacao_exclusao (
+    id_solicitacao INT PRIMARY KEY DEFAULT nextval('solicitacao_id_seq'),
+    id_pedido INT NOT NULL,
+    id_garcom INT NOT NULL,
+    id_gestor INT,
+    descricao VARCHAR(500) NOT NULL,
+    status VARCHAR(10) NOT NULL DEFAULT 'PENDENTE'
+        CHECK (status IN ('PENDENTE', 'ACEITA', 'RECUSADA')),
+    criada_em TIMESTAMP NOT NULL DEFAULT NOW(),
+    respondida_em TIMESTAMP,
+    CONSTRAINT fk_solicitacao_exclusao_pedido
+        FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
+    CONSTRAINT fk_solicitacao_exclusao_garcom
+        FOREIGN KEY (id_garcom) REFERENCES usuario(id_usuario),
+    CONSTRAINT fk_solicitacao_exclusao_gestor
+        FOREIGN KEY (id_gestor) REFERENCES usuario(id_usuario),
+    CONSTRAINT chk_solicitacao_exclusao_resposta
         CHECK (
             (status = 'PENDENTE' AND respondida_em IS NULL)
             OR (status <> 'PENDENTE' AND respondida_em IS NOT NULL)

@@ -1,11 +1,5 @@
 package br.ufla.inovatech.testeCaixaPreta;
 
-import io.restassured.RestAssured;
-import io.restassured.builder.RequestSpecBuilder;
-import io.restassured.http.ContentType;
-import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import java.io.File;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -17,12 +11,21 @@ import java.util.List;
 import java.util.Set;
 import java.util.logging.Logger;
 
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import org.junit.jupiter.api.BeforeAll;
+
+import io.restassured.RestAssured;
 import static io.restassured.RestAssured.given;
-import static org.junit.jupiter.api.Assertions.*;
+import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 
 public abstract class BaseTeste {
 
     private static final Logger LOGGER = Logger.getLogger(BaseTeste.class.getName());
+    private static final Set<String> CAMPOS_UNICOS_USUARIO = Set.of("cpf", "login_usuario", "email");
     private static Set<EntidadeTestes> cleanEntity;
 
     //faz o login como administrador e configura o token usado em todas as requisições.
@@ -111,8 +114,29 @@ public abstract class BaseTeste {
 
         if(rows > 0) {
             LOGGER.info("Removendo " + rows + " registro(s) de " + tableName + " com " + field + " = " + content);
+            if ("usuario".equals(tableName) && CAMPOS_UNICOS_USUARIO.contains(field)) {
+                limparDependenciasUsuario(field, content);
+            }
             DbUtils.executar("DELETE FROM public." + tableName + " WHERE " + field + " = ?", content);
         }
+    }
+
+    private static void limparDependenciasUsuario(String field, String content) {
+        String usuarios = "(SELECT id_usuario FROM public.usuario WHERE " + field + " = ?)";
+
+        DbUtils.executar("DELETE FROM public.pagamento WHERE id_caixa IN " + usuarios
+                + " OR id_pedido IN (SELECT id_pedido FROM public.pedido WHERE id_garcom IN " + usuarios + ")",
+                content, content);
+        DbUtils.executar("DELETE FROM public.solicitacao_edicao WHERE id_garcom IN " + usuarios, content);
+        DbUtils.executar("UPDATE public.solicitacao_edicao SET id_gestor = NULL WHERE id_gestor IN " + usuarios, content);
+        DbUtils.executar("DELETE FROM public.solicitacao_exclusao WHERE id_garcom IN " + usuarios, content);
+        DbUtils.executar("UPDATE public.solicitacao_exclusao SET id_gestor = NULL WHERE id_gestor IN " + usuarios, content);
+        DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + usuarios, content);
+        DbUtils.executar("UPDATE public.pedido SET id_ultimo_editor = NULL WHERE id_ultimo_editor IN " + usuarios, content);
+        DbUtils.executar("UPDATE public.pedido SET id_gestor_responsavel = NULL WHERE id_gestor_responsavel IN " + usuarios,
+                content);
+        DbUtils.executar("UPDATE public.pedido SET id_chef = NULL WHERE id_chef IN " + usuarios, content);
+        DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + usuarios, content);
     }
 
     //apaga do banco as entidades criadas durante o teste.

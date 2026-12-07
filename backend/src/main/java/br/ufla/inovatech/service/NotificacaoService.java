@@ -4,6 +4,7 @@ import br.ufla.inovatech.dto.notificacao.NotificacaoResponse;
 import br.ufla.inovatech.model.Notificacao;
 import br.ufla.inovatech.model.Pedido;
 import br.ufla.inovatech.model.SolicitacaoEdicao;
+import br.ufla.inovatech.model.SolicitacaoExclusao;
 import br.ufla.inovatech.model.Usuario;
 import br.ufla.inovatech.repository.NotificacaoRepository;
 import br.ufla.inovatech.repository.UsuarioRepository;
@@ -38,9 +39,16 @@ public class NotificacaoService {
     //avisa todos os gestores de pedidos sobre uma nova solicitação de edição ou de exclusão do pedido.
     public void notificarSolicitacaoEdicao(SolicitacaoEdicao solicitacao){
         Pedido pedido = solicitacao.getPedido();
-        String acao = "EXCLUSAO".equals(solicitacao.getTipo()) ? "a exclusão" : "a edição";
-        String mensagem = "O Garçom " + solicitacao.getGarcom().getNome() + " solicitou " + acao + " do Pedido da "
-                + identificacao(pedido) + ": " + solicitacao.getDescricao();
+        notificarSolicitacao(pedido, solicitacao.getGarcom(), "a edição", solicitacao.getDescricao());
+    }
+
+    public void notificarSolicitacaoExclusao(SolicitacaoExclusao solicitacao){
+        notificarSolicitacao(solicitacao.getPedido(), solicitacao.getGarcom(), "a exclusão", solicitacao.getDescricao());
+    }
+
+    private void notificarSolicitacao(Pedido pedido, Usuario garcom, String acao, String descricao){
+        String mensagem = "O Garçom " + garcom.getNome() + " solicitou " + acao + " do Pedido da "
+            + identificacao(pedido) + ": " + descricao;
         for(Usuario gestor : usuarioRepository.findByPerfil("GESTOR_PEDIDOS")){
             criar(gestor, pedido, "SOLICITACAO_EDICAO", mensagem);
         }
