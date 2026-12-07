@@ -320,14 +320,21 @@ export default function PedidosKanbanPage() {
   function abrirEditorItens() {
     if (!pedidoAtual) return;
     setItensEdicao(
-      (pedidoAtual.itens || []).map((i) => ({
-        chave: `item-${i.id}`,
-        id: i.id,
-        prato: i.prato,
-        quantidade: i.quantidade,
-        observacao: i.observacao || "",
-        status: i.status,
-      }))
+      (pedidoAtual.itens || []).map((i) => {
+        // O kanban traz o nome do prato; o id vem do cardápio (nomes de prato são únicos).
+        const idPrato = pratosDisponiveis.find((p) => p.nome === i.prato)?.id ?? null;
+        return {
+          chave: `item-${i.id}`,
+          id: i.id,
+          prato: i.prato,
+          pratoOriginal: i.prato,
+          idPrato,
+          idPratoOriginal: idPrato,
+          quantidade: i.quantidade,
+          observacao: i.observacao || "",
+          status: i.status,
+        };
+      })
     );
     const primeiroDisponivel = pratosDisponiveis.find((p) => p.disponivel);
     setNovoItemPratoId(primeiroDisponivel ? String(primeiroDisponivel.id) : "");
@@ -360,12 +367,24 @@ export default function PedidosKanbanPage() {
         chave: `novo-${Date.now()}`,
         id: null,
         idPrato: prato.id,
+        idPratoOriginal: null,
         prato: prato.nome,
         quantidade: 1,
         observacao: "",
         status: "NOVO",
       },
     ]);
+  }
+
+  function trocarPratoItem(chave, idPratoStr) {
+    const prato = pratosDisponiveis.find((p) => String(p.id) === String(idPratoStr));
+    if (!prato) return;
+    atualizarItemEdicao(chave, { idPrato: prato.id, prato: prato.nome });
+  }
+
+  // Item já existente cujo prato foi trocado no editor.
+  function foiTrocado(item) {
+    return Boolean(item.id) && item.idPrato != null && item.idPrato !== item.idPratoOriginal;
   }
 
   async function handleSalvarEdicao() {
@@ -380,7 +399,10 @@ export default function PedidosKanbanPage() {
 
     setProcessando(true);
     try {
-      await editarPedido(pedidoAtual.idNumerico, itensEdicao, { nomeComanda: nomeClienteEdicao });
+      // O item com o prato trocado sai do pedido e entra um novo com o prato escolhido,
+      // mantendo a quantidade e a observação (o back-end ajusta o estoque pela diferença).
+      const itens = itensEdicao.map((i) => (foiTrocado(i) ? { ...i, id: null } : i));
+      await editarPedido(pedidoAtual.idNumerico, itens, { nomeComanda: nomeClienteEdicao });
       setModoAlterarPrato(false);
       await carregarDados(true);
       setToastAviso({
@@ -686,6 +708,11 @@ export default function PedidosKanbanPage() {
                   </div>
 
                   <div className="kb-campo">
+                    <span>GESTOR RESPONSÁVEL</span>
+                    <strong>{pedidoAtual.gestorResponsavel}</strong>
+                  </div>
+
+                  <div className="kb-campo">
                     <span>COZINHEIRO RESPONSÁVEL</span>
                     {podeConduzirPreparo && pedidoAtual.status === "EM_PREPARO" ? (
                       <div className="kb-alterar-box__linha">
@@ -774,21 +801,39 @@ export default function PedidosKanbanPage() {
                     <div className="kb-campo">
                       <span>Itens do pedido</span>
                       <ul className="kb-itens kb-itens--edicao">
-                        {itensEdicao.map((item) => {
-                          // Itens que já começaram a ser preparados só podem ser removidos.
-                          const bloqueado = item.id && item.status !== "NA_FILA";
+                        {itensEdicao.map((item, indice) => {
+                          const trocado = foiTrocado(item);
+                          // Itens que já começaram a ser preparados só podem ser removidos ou trocados de prato.
+                          const bloqueado = item.id && item.status !== "NA_FILA" && !trocado;
                           return (
                             <li key={item.chave} className="kb-itens__linha">
-                              <span className="kb-itens__nome">
-                                {item.prato}
+                              <div className="kb-itens__nome">
+                                <select
+                                  className="kb-input kb-itens__prato"
+                                  aria-label={`Prato do item ${indice + 1}`}
+                                  value={item.idPrato ?? ""}
+                                  onChange={(e) => trocarPratoItem(item.chave, e.target.value)}
+                                >
+                                  {item.idPrato == null && <option value="">{item.prato}</option>}
+                                  {pratosDisponiveis.map((prato) => (
+                                    <option
+                                      key={prato.id}
+                                      value={prato.id}
+                                      disabled={!prato.disponivel && prato.id !== item.idPratoOriginal}
+                                    >
+                                      {prato.nome}
+                                      {prato.disponivel ? "" : " · indisponível"}
+                                    </option>
+                                  ))}
+                                </select>
                                 {item.status === "NOVO" ? (
-                                  <small> · novo</small>
+                                  <small>novo item</small>
+                                ) : trocado ? (
+                                  <small>troca de {item.pratoOriginal}</small>
                                 ) : (
-                                  bloqueado && (
-                                    <small> · {LABEL_STATUS_ITEM[item.status] || item.status}</small>
-                                  )
+                                  bloqueado && <small>{LABEL_STATUS_ITEM[item.status] || item.status}</small>
                                 )}
-                              </span>
+                              </div>
                               <input
                                 type="number"
                                 min="1"

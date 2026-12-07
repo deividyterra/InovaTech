@@ -1,5 +1,26 @@
 package br.ufla.inovatech.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
 import br.ufla.inovatech.dto.UsuarioTokenDTO;
 import br.ufla.inovatech.dto.pedido.AlocarChefRequest;
 import br.ufla.inovatech.dto.pedido.AtualizaStatusItemRequest;
@@ -30,31 +51,11 @@ import br.ufla.inovatech.repository.PedidoRepository;
 import br.ufla.inovatech.repository.PratoRepository;
 import br.ufla.inovatech.repository.SolicitacaoEdicaoRepository;
 import br.ufla.inovatech.repository.UsuarioRepository;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Duration;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 
 @Service
 public class PedidoService {
 
-    private static final List<String> COLUNAS_KANBAN = List.of("AGUARDANDO_CONFIRMACAO", "EM_PREPARO", "PRONTO", "ENTREGUE");
+    private static final List<String> COLUNAS_KANBAN = List.of("AGUARDANDO_CONFIRMACAO", "EM_PREPARO", "PRONTO", "ENTREGUE", "ENCERRADO");
 
     private final PedidoRepository pedidoRepository;
     private final ItemPedidoRepository itemPedidoRepository;
@@ -122,6 +123,7 @@ public class PedidoService {
         LocalDateTime agora = LocalDateTime.now();
         Pedido pedido = new Pedido();
         pedido.setGarcom(usuarioRepository.getReferenceById(garcom.id()));
+        pedido.setGestorResponsavel(selecionarGestorResponsavel());
         pedido.setNumeroMesa(request.numeroMesa());
         pedido.setNomeComanda(comanda);
         pedido.setStatus("AGUARDANDO_CONFIRMACAO");
@@ -138,7 +140,7 @@ public class PedidoService {
         return paraKanbanResponse(pedido, agora);
     }
 
-    //monta o kanban com uma coluna por status, sem os pedidos encerrados e com os de maior espera primeiro.
+    //monta o kanban com uma coluna por status e com os de maior espera primeiro.
     @Transactional(readOnly = true)
     public List<ColunaKanbanResponse> consultarKanban() {
         Map<String, List<PedidoKanbanResponse>> colunas = new LinkedHashMap<>();
@@ -147,7 +149,7 @@ public class PedidoService {
         }
 
         LocalDateTime agora = LocalDateTime.now();
-        for (Pedido p : pedidoRepository.findByStatusNotOrderByCriadoEmAsc("ENCERRADO")) {
+        for (Pedido p : pedidoRepository.findAllByOrderByCriadoEmAsc()) {
             List<PedidoKanbanResponse> coluna = colunas.get(p.getStatus());
             if (coluna != null) {
                 coluna.add(paraKanbanResponse(p, agora));
@@ -412,9 +414,31 @@ public class PedidoService {
         LocalDateTime agora = LocalDateTime.now();
         atualizarStatusAposEdicao(pedido, gestor.id());
         pedido.setUltimoEditor(usuarioRepository.getReferenceById(gestor.id()));
+        pedido.setGestorResponsavel(usuarioRepository.getReferenceById(gestor.id()));
         pedido.setEditadoEm(agora);
         pedidoRepository.save(pedido);
         return agora;
+    }
+
+    //atribui o novo pedido ao gestor com menos pedidos ativos, usando o menor id como desempate.
+    private Usuario selecionarGestorResponsavel() {
+        List<Usuario> gestores = usuarioRepository.findByPerfilOrderByIdAsc("GESTOR_PEDIDOS");
+        if (gestores.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cadastre ao menos um Gestor de Pedidos antes de registrar pedidos");
+        }
+
+        Usuario responsavel = gestores.get(0);
+        long menorCarga = pedidoRepository.countByGestorResponsavel_IdAndStatusNot(responsavel.getId(), "ENCERRADO");
+        for (int indice = 1; indice < gestores.size(); indice++) {
+            Usuario candidato = gestores.get(indice);
+            long carga = pedidoRepository.countByGestorResponsavel_IdAndStatusNot(candidato.getId(), "ENCERRADO");
+            if (carga < menorCarga) {
+                responsavel = candidato;
+                menorCarga = carga;
+            }
+        }
+        return responsavel;
     }
 
     //exclui o pedido que ainda não foi encerrado.
@@ -701,8 +725,10 @@ public class PedidoService {
             itens.add(paraItemKanbanResponse(i));
         }
         long tempoEspera = Duration.between(p.getCriadoEm(), agora).getSeconds();
+        Usuario gestor = p.getGestorResponsavel();
         return new PedidoKanbanResponse(p.getId(), p.getNumeroMesa(), p.getNomeComanda(), p.getGarcom().getNome(),
-                p.getGarcom().getId(), p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
+            p.getGarcom().getId(), gestor != null ? gestor.getId() : null, gestor != null ? gestor.getNome() : null,
+            p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
     }
 
     //converte o item do pedido como aparece no cartão do kanban.

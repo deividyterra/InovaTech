@@ -142,6 +142,8 @@ Após instalar o PostgreSQL:
 
 O script será responsável por criar as tabelas, relacionamentos e demais estruturas necessárias para o funcionamento do sistema, além de cadastrar o usuário administrador inicial.
 
+Em bancos já existentes, execute também `backend/migracao-gestor-responsavel-pedido.sql` para adicionar o vínculo automático do gestor responsável aos pedidos.
+
 A configuração da conexão com o banco deverá conter, inicialmente, informações semelhantes a:
 
 ```properties

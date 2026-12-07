@@ -1018,3 +1018,15 @@
   font-size: var(--font-size-sm);
   color: var(--color-text);
 }
+
+/* Troca do prato direto na linha do item, no editor do gestor */
+.kb-itens--edicao .kb-itens__nome {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+
+.kb-itens__prato {
+  width: 100%;
+}

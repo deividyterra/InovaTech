@@ -1,9 +1,10 @@
 package br.ufla.inovatech.repository;
 
-import br.ufla.inovatech.model.Usuario;
+import java.util.List;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.List;
+import br.ufla.inovatech.model.Usuario;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
 
@@ -30,4 +31,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
 
     //lista os usuários que têm o perfil informado, ordenados por nome.
     List<Usuario> findByPerfilOrderByNomeAsc(String perfil);
+
+    //lista os usuários que têm o perfil informado, ordenados por id.
+    List<Usuario> findByPerfilOrderByIdAsc(String perfil);
 }

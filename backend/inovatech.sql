@@ -104,6 +104,7 @@ CREATE TABLE pedido (
     encerrado_em TIMESTAMP,
 
     id_ultimo_editor INT,
+    id_gestor_responsavel INT,
     editado_em TIMESTAMP,
     id_chef INT,
 
@@ -113,6 +114,10 @@ CREATE TABLE pedido (
 
     CONSTRAINT fk_pedido_ultimo_editor
         FOREIGN KEY (id_ultimo_editor)
+        REFERENCES usuario(id_usuario),
+
+    CONSTRAINT fk_pedido_gestor_responsavel
+        FOREIGN KEY (id_gestor_responsavel)
         REFERENCES usuario(id_usuario),
 
     CONSTRAINT fk_pedido_chef

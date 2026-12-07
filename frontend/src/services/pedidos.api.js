@@ -161,6 +161,7 @@ function normalizarPedidoKanban(p, solicitacoesMap = {}) {
     cliente: clienteFormatado,
     garcom: p.garcom || "Atendimento",
     idGarcom: p.idGarcom ?? null,
+    gestorResponsavel: p.gestorResponsavel || "Não atribuído",
     cozinheiro,
     statusTempo: formatarTempoEspera(p.tempoEsperaSegundos, p.status),
     tempoEsperaSegundos: Number(p.tempoEsperaSegundos || 0),

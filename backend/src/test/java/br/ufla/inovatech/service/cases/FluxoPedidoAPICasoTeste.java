@@ -1,15 +1,5 @@
 package br.ufla.inovatech.service.cases;
 
-import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
-import br.ufla.inovatech.testeCaixaPreta.DbUtils;
-import io.restassured.RestAssured;
-import io.restassured.config.HeaderConfig;
-import io.restassured.path.json.JsonPath;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,12 +15,22 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
-import static io.restassured.RestAssured.given;
+import org.junit.jupiter.api.AfterEach;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
+import br.ufla.inovatech.testeCaixaPreta.DbUtils;
+import io.restassured.RestAssured;
+import static io.restassured.RestAssured.given;
+import io.restassured.config.HeaderConfig;
+import io.restassured.path.json.JsonPath;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 
 public class FluxoPedidoAPICasoTeste extends BaseTeste {
 
@@ -159,6 +159,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + filtro, params);
         DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + filtro, params);
         DbUtils.executar("UPDATE public.pedido SET id_ultimo_editor = NULL WHERE id_ultimo_editor IN " + filtro, params);
+        DbUtils.executar("UPDATE public.pedido SET id_gestor_responsavel = NULL WHERE id_gestor_responsavel IN " + filtro, params);
         DbUtils.executar("UPDATE public.solicitacao_edicao SET id_gestor = NULL WHERE id_gestor IN " + filtro, params);
     }
 
@@ -421,6 +422,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
     public void cadastrarPedidoDescontaEstoque(){
         Response response;
         Integer pedido;
+        Integer gestorResponsavel;
 
         LOGGER.info("Cria as entidades necessárias para o teste");
         prepararEntidades();
@@ -433,9 +435,15 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(List.of("NA_FILA", "NA_FILA"), response.jsonPath().getList("itens.status"), "Itens do pedido não ficaram na fila");
         assertEquals("Sem cebola", response.jsonPath().getString("itens[0].observacao"), "Observação do item não foi gravada");
         assertEquals("Usuario Fluxo Garcom", response.jsonPath().getString("garcom"), "Pedido não foi vinculado ao garçom");
+        gestorResponsavel = response.jsonPath().getInt("idGestorResponsavel");
+        assertTrue(gestorResponsavel > 0, "Pedido não foi vinculado ao gestor responsável");
+        assertEquals("GESTOR_PEDIDOS", DbUtils.buscarValor("SELECT perfil FROM public.usuario WHERE id_usuario = ?", gestorResponsavel),
+            "Pedido foi vinculado a um usuário que não é gestor");
 
         LOGGER.info("Valida no banco o vínculo com o garçom, o valor de cada item e o registro no histórico");
         assertEquals(id(GARCOM), ((Number) valorDoPedido("id_garcom", pedido)).intValue(), "Pedido não registrou o garçom");
+        assertEquals(gestorResponsavel, ((Number) valorDoPedido("id_gestor_responsavel", pedido)).intValue(),
+            "Pedido não registrou o gestor responsável selecionado");
         assertMesmoValor("80.00", DbUtils.buscarValor("SELECT valor_pedido FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?",
                 pedido, idRisoto), "Valor do item divergente do preço vezes a quantidade");
         assertMesmoValor("25.00", DbUtils.buscarValor("SELECT valor_pedido FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?",
@@ -456,6 +464,8 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         response = cadastrarPedido(token(GARCOM), null, "Joana", List.of(item(idSalada, 1, null)));
         assertEquals(201, response.statusCode(), "Pedido para comanda não foi aceito");
         assertEquals("Joana", response.jsonPath().getString("nomeComanda"), "Comanda do pedido divergente");
+        assertTrue(response.jsonPath().getInt("idGestorResponsavel") > 0,
+            "Pedido subsequente não foi vinculado a um gestor responsável");
         assertMesmoValor("200", estoque(idQueijo), "Queijo não foi descontado no pedido da comanda");
     }
 
@@ -607,6 +617,8 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
 
         LOGGER.info("Valida o registro do gestor responsável e a resposta da solicitação");
         assertEquals(id(GESTOR), ((Number) valorDoPedido("id_ultimo_editor", pedido)).intValue(), "Edição não registrou o gestor");
+        assertEquals(id(GESTOR), ((Number) valorDoPedido("id_gestor_responsavel", pedido)).intValue(),
+            "Edição não atualizou o gestor responsável pelo pedido");
         assertNotNull(valorDoPedido("editado_em", pedido), "Edição não registrou a data");
         assertEquals("ACEITA", DbUtils.buscarValor("SELECT status FROM public.solicitacao_edicao WHERE id_pedido = ?", pedido),
                 "Solicitação de edição não foi aceita");

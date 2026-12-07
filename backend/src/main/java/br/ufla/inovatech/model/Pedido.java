@@ -1,11 +1,21 @@
 package br.ufla.inovatech.model;
 
-import jakarta.persistence.*;
-import org.hibernate.annotations.DynamicUpdate;
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.hibernate.annotations.DynamicUpdate;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "pedido")
@@ -35,6 +45,9 @@ public class Pedido {
     @ManyToOne
     @JoinColumn(name = "id_ultimo_editor")
     private Usuario ultimoEditor;
+    @ManyToOne
+    @JoinColumn(name = "id_gestor_responsavel")
+    private Usuario gestorResponsavel;
     @Column(name = "editado_em")
     private LocalDateTime editadoEm;
     @OneToMany(mappedBy = "pedido")
@@ -134,6 +147,16 @@ public class Pedido {
     //altera o Gestor de Pedidos que fez a última edição do pedido.
     public void setUltimoEditor(Usuario ultimoEditor) {
         this.ultimoEditor = ultimoEditor;
+    }
+
+    //retorna o gestor de pedidos responsável pelo pedido.
+    public Usuario getGestorResponsavel() {
+        return gestorResponsavel;
+    }
+
+    //altera o gestor de pedidos responsável pelo pedido.
+    public void setGestorResponsavel(Usuario gestorResponsavel) {
+        this.gestorResponsavel = gestorResponsavel;
     }
 
     //retorna a data da última edição do pedido.
