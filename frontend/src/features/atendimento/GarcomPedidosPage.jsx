@@ -6,7 +6,9 @@ import {
   consultarNotificacoes,
   criarPedidoGarcom,
   marcarNotificacaoLida,
+  registrarEntregaPedido,
   solicitarEdicaoPedido,
+  solicitarExclusaoPedido,
 } from "../../services/pedidos.api";
 import { listarPratosCardapio } from "../../services/pratos.api";
 import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
@@ -63,6 +65,7 @@ function adaptarPedidoKanbanParaGarcom(p) {
     imagem: p.imagem,
     cliente: p.cliente,
     garcom: p.garcom || "Atendimento",
+    idGarcom: p.idGarcom ?? null,
     cozinha: p.cozinheiro || "não alocado",
     status: statusGarcom,
     segundosRestantes: restante,
@@ -89,6 +92,7 @@ export default function GarcomPedidosPage() {
   const garcomLogado = useMemo(() => {
     const nome = sessao?.nome || "";
     return {
+      id: sessao?.id ?? null,
       nome,
       primeiroNome: nome.split(" ")[0] || "",
       perfil: sessao?.perfil || "",
@@ -109,6 +113,7 @@ export default function GarcomPedidosPage() {
   const [pedidos, setPedidos] = useState([]);
   const [pratosCardapio, setPratosCardapio] = useState([]);
   const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   const [abaFiltroPedidos, setAbaFiltroPedidos] = useState("meus"); // "meus" | "todos"
@@ -144,6 +149,7 @@ export default function GarcomPedidosPage() {
 
       setPratosCardapio(listaPratos);
       setPedidos(listaKanban.map(adaptarPedidoKanbanParaGarcom));
+      setErroCarga("");
 
       // Verifica se há notificação de PEDIDO_PRONTO pendente
       const pronta = notificacoes.find((n) => n.tipo === "PEDIDO_PRONTO" && !n.lida);
@@ -160,8 +166,10 @@ export default function GarcomPedidosPage() {
           imagem: pedidoPronto?.imagem || listaPratos[0]?.imagem || "",
         });
       }
-    } catch {
-      // Mantém estado atual em caso de oscilação de rede
+    } catch (err) {
+      // Mantém os pedidos já exibidos em caso de oscilação de rede, mas informa a falha
+      // (antes o erro era engolido e a lista ficava vazia sem explicação).
+      setErroCarga(err?.message || "Não foi possível carregar os pedidos.");
     } finally {
       if (!silencioso) setCarregando(false);
     }
@@ -197,13 +205,14 @@ export default function GarcomPedidosPage() {
     return () => clearInterval(intervalo);
   }, [temAcesso]);
 
+  // Identifica os pedidos do garçom logado pelo id do usuário (vem no token e no kanban).
+  // Comparar pelo nome falhava, pois a sessão podia guardar o login no lugar do nome.
   const meusPedidos = useMemo(
     () =>
-      pedidos.filter(
-        (p) =>
-          p.garcom.toLowerCase() === garcomLogado.nome.toLowerCase() ||
-          (garcomLogado.primeiroNome &&
-            p.garcom.toLowerCase().startsWith(garcomLogado.primeiroNome.toLowerCase()))
+      pedidos.filter((p) =>
+        p.idGarcom != null && garcomLogado.id != null
+          ? Number(p.idGarcom) === Number(garcomLogado.id)
+          : p.garcom.toLowerCase() === garcomLogado.nome.toLowerCase()
       ),
     [pedidos, garcomLogado]
   );
@@ -372,7 +381,7 @@ export default function GarcomPedidosPage() {
     if (!pedidoEmExclusao || enviando) return;
     setEnviando(true);
     try {
-      await solicitarEdicaoPedido(
+      await solicitarExclusaoPedido(
         pedidoEmExclusao.id,
         `Solicitação de exclusão do pedido #${pedidoEmExclusao.id} (${pedidoEmExclusao.pratoNome}).`
       );
@@ -400,7 +409,18 @@ export default function GarcomPedidosPage() {
   /* ---- Handler: Registrar entrega ---- */
 
   async function handleRegistrarEntrega(pedido) {
+    if (enviando) return;
     const hora = horaAtualFormatada();
+
+    setEnviando(true);
+    try {
+      await registrarEntregaPedido(pedido.id);
+    } catch (err) {
+      alert(err.message || "Não foi possível registrar a entrega deste pedido.");
+      return;
+    } finally {
+      setEnviando(false);
+    }
 
     if (bannerTopo?.notificacaoId && Number(bannerTopo.pedidoId) === Number(pedido.id)) {
       await marcarNotificacaoLida(bannerTopo.notificacaoId).catch(() => {});
@@ -551,7 +571,11 @@ export default function GarcomPedidosPage() {
                 </div>
               ) : pedidosExibidos.length === 0 ? (
                 <div className="gar-vazio">
-                  <p>Nenhum pedido registrado nesta visualização.</p>
+                  <p>
+                    {erroCarga
+                      ? `Não foi possível carregar os pedidos: ${erroCarga}`
+                      : "Nenhum pedido registrado nesta visualização."}
+                  </p>
                 </div>
               ) : (
                 pedidosExibidos.map((pedido) => {

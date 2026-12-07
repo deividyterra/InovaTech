@@ -21,9 +21,12 @@ async function tratarResposta(response) {
 
   if (!response.ok) {
     const mensagem =
+      // Erros de validação por campo vêm primeiro: o "message" do Spring é genérico
+      // ("Validation failed for object=...") e esconde o motivo real.
+      (Array.isArray(dados?.errors) &&
+        [...new Set(dados.errors.map((e) => e?.defaultMessage).filter(Boolean))].join(" · ")) ||
       dados?.message ||
       dados?.erro ||
-      (Array.isArray(dados?.errors) && dados.errors[0]?.defaultMessage) ||
       `Erro ${response.status} ao comunicar com o servidor.`;
     throw new Error(mensagem);
   }
@@ -80,6 +83,15 @@ export async function redefinirSenhaComCodigo({ email, codigo, novaSenha, confir
       novaSenha,
       confirmarSenha,
     }),
+  });
+  return tratarResposta(res);
+}
+
+/** Dados do próprio usuário logado (nome real, e-mail, perfil). */
+export async function consultarPerfilLogado() {
+  const res = await fetch(`${BASE_URL}/perfil`, {
+    method: "GET",
+    headers: getAuthHeaders(),
   });
   return tratarResposta(res);
 }

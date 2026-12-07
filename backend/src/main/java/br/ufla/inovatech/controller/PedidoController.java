@@ -182,38 +182,38 @@ public class PedidoController {
         return ResponseEntity.ok(pedidoService.registrarEntrega(id, tokenService.extrairUsuario(token)));
     }
 
-    //lista ao gestor de pedidos os chefs de cozinha que podem receber itens.
+    //lista ao gestor de pedidos ou ao administrador os chefs de cozinha que podem receber itens.
     @GetMapping("/chefs")
     public ResponseEntity<List<ChefResponse>> consultarChefs(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "GESTOR_PEDIDOS");
+        HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "GESTOR_PEDIDOS", "ADMINISTRADOR");
         if (status != HttpStatus.OK) {
             return ResponseEntity.status(status).build();
         }
         return ResponseEntity.ok(pedidoService.consultarChefs());
     }
 
-    //o gestor de pedidos aloca um item do pedido a um chef de cozinha.
+    //o gestor de pedidos ou o administrador aloca um item do pedido a um chef de cozinha.
     @PutMapping("/item/{id}/chef")
     public ResponseEntity<ItemKanbanResponse> alocarChef(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable Integer id,
             @RequestBody @Valid AlocarChefRequest request) {
-        HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "GESTOR_PEDIDOS");
+        HttpStatus status = pedidoService.validarPerfil(Sanitizer.token(authorization), "GESTOR_PEDIDOS", "ADMINISTRADOR");
         if (status != HttpStatus.OK) {
             return ResponseEntity.status(status).build();
         }
         return ResponseEntity.ok(pedidoService.alocarChef(id, request));
     }
 
-    //atualiza o status de um item do pedido pelo chef responsável ou pelo gestor de pedidos.
+    //atualiza o status de um item do pedido pelo chef responsável, pelo gestor de pedidos ou pelo administrador.
     @PutMapping("/item/{id}/status")
     public ResponseEntity<ItemStatusResponse> atualizarStatusItem(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable Integer id,
             @RequestBody @Valid AtualizaStatusItemRequest request) {
         String token = Sanitizer.token(authorization);
-        HttpStatus status = pedidoService.validarPerfil(token, "CHEF_COZINHA", "GESTOR_PEDIDOS");
+        HttpStatus status = pedidoService.validarPerfil(token, "CHEF_COZINHA", "GESTOR_PEDIDOS", "ADMINISTRADOR");
         if (status != HttpStatus.OK) {
             return ResponseEntity.status(status).build();
         }

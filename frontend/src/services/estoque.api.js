@@ -29,9 +29,12 @@ async function tratarResposta(response) {
     }
 
     const mensagem =
+      // Erros de validação por campo vêm primeiro: o "message" do Spring é genérico
+      // ("Validation failed for object=...") e esconde o motivo real.
+      (Array.isArray(dados?.errors) &&
+        [...new Set(dados.errors.map((e) => e?.defaultMessage).filter(Boolean))].join(" · ")) ||
       dados?.message ||
       dados?.erro ||
-      (Array.isArray(dados?.errors) && dados.errors[0]?.defaultMessage) ||
       `Erro ${response.status} ao comunicar com o servidor.`;
     throw new Error(mensagem);
   }

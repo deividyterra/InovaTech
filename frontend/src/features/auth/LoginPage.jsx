@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  consultarPerfilLogado,
   loginUsuario,
   solicitarCodigoRecuperacao,
   validarCodigoRecuperacao,
@@ -118,11 +119,15 @@ export default function LoginPage() {
         throw new Error("Não foi possível validar a sessão do token.");
       }
 
+      // O login devolve só o token; o nome real vem do perfil do usuário logado.
+      const perfilLogado = await consultarPerfilLogado().catch(() => null);
+
       localStorage.setItem(
         "usuario",
         JSON.stringify({
           id: sessao.id,
-          nome: data?.nome || nomeUsuario.trim(),
+          nome: perfilLogado?.nome || data?.nome || nomeUsuario.trim(),
+          email: perfilLogado?.email || "",
           perfil: sessao.perfil,
         })
       );

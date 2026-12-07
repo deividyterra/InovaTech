@@ -8,6 +8,7 @@ public record PedidoKanbanResponse (
     Integer numeroMesa,
     String nomeComanda,
     String garcom,
+    Integer idGarcom,
     String status,
     LocalDateTime criadoEm,
     long tempoEsperaSegundos,

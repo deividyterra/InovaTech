@@ -622,7 +622,7 @@ public class PedidoService {
         }
         long tempoEspera = Duration.between(p.getCriadoEm(), agora).getSeconds();
         return new PedidoKanbanResponse(p.getId(), p.getNumeroMesa(), p.getNomeComanda(), p.getGarcom().getNome(),
-                p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
+                p.getGarcom().getId(), p.getStatus(), p.getCriadoEm(), tempoEspera, itens);
     }
 
     //converte o item do pedido como aparece no cartão do kanban.
