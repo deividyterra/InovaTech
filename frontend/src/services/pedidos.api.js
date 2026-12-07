@@ -153,6 +153,7 @@ function normalizarPedidoKanban(p, solicitacoesMap = {}) {
   return {
     id: String(p.id),
     idNumerico: p.id,
+    nomeComanda: p.nomeComanda || "",
     status: statusFront,
     statusApi: p.status,
     prato: pratoPrincipal,
@@ -197,6 +198,12 @@ function normalizarSolicitacao(s, notificacoes = []) {
     solicitadoEm: formatarHora(s.criadaEm),
     descricao: s.descricao,
     aviso: isExclusao ? "O pedido não poderá ser desfeito." : undefined,
+    // Alteração estruturada pedida pelo garçom: o gestor aplica com um clique ao aceitar.
+    pratoAtual: s.pratoAtual || null,
+    pratoNovo: s.pratoNovo || null,
+    nomeComandaAtual: s.nomeComandaAtual || null,
+    nomeComandaNova: s.nomeComandaNova || null,
+    aplicavel: !isExclusao && Boolean(s.idPratoNovo || s.nomeComandaNova),
   };
 }
 
@@ -257,11 +264,30 @@ export async function consultarKanbanPedidos({ incluirSolicitacoes = false } = {
   return todosPedidos;
 }
 
-export async function solicitarEdicaoPedido(idPedido, descricao) {
+/**
+ * Solicita a edição do pedido. Além da descrição, o garçom pode pedir uma alteração que o gestor
+ * aplica com um clique ao aceitar: trocar o prato de um item ({ idItem, idPratoNovo }) e/ou
+ * o nome do cliente ({ nomeComandaNova }).
+ */
+export async function solicitarEdicaoPedido(idPedido, descricao, alteracao = {}) {
   const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/solicitacao-edicao`, {
     method: "POST",
     headers: getAuthHeaders(),
-    body: JSON.stringify({ descricao: descricao.trim() }),
+    body: JSON.stringify({
+      descricao: descricao.trim(),
+      idItem: alteracao.idItem ? Number(alteracao.idItem) : null,
+      idPratoNovo: alteracao.idPratoNovo ? Number(alteracao.idPratoNovo) : null,
+      nomeComandaNova: alteracao.nomeComandaNova?.trim() || null,
+    }),
+  });
+  return tratarResposta(res);
+}
+
+/** O gestor aceita a solicitação e a troca de prato e/ou de nome pedida pelo garçom é aplicada. */
+export async function aceitarSolicitacaoPedido(idSolicitacao) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/solicitacao/${idSolicitacao}/aceite`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
   });
   return tratarResposta(res);
 }
@@ -335,7 +361,7 @@ export async function recusarSolicitacaoPedido(idSolicitacao) {
  * podem mudar, e apenas enquanto estiverem na fila); itens novos vão sem `id` e com `idPrato`.
  * Itens ausentes da lista são removidos.
  */
-export async function editarPedido(idPedido, itens) {
+export async function editarPedido(idPedido, itens, { nomeComanda } = {}) {
   const payload = {
     itens: itens.map((i) => ({
       id: i.id ?? null,
@@ -343,6 +369,8 @@ export async function editarPedido(idPedido, itens) {
       quantidade: Number(i.quantidade || 1),
       observacao: i.observacao?.trim() || null,
     })),
+    // Vazio ou ausente mantém o nome atual do cliente.
+    nomeComanda: nomeComanda?.trim() || null,
   };
   const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}`, {
     method: "PUT",

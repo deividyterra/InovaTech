@@ -185,6 +185,12 @@ CREATE TABLE solicitacao_edicao (
 
     descricao VARCHAR(500) NOT NULL,
 
+    -- Alteração estruturada pedida pelo Garçom (opcional), aplicada automaticamente quando o Gestor aceita:
+    -- troca do prato de um item (id_item -> id_prato_novo) e/ou novo nome do cliente na comanda.
+    id_item INT,
+    id_prato_novo INT,
+    nome_comanda_nova VARCHAR(100),
+
     -- EDICAO: o Garçom pede a alteração do Pedido (RF-014); EXCLUSAO: pede a exclusão (RF-015)
     tipo VARCHAR(10) NOT NULL DEFAULT 'EDICAO'
         CHECK (
@@ -218,6 +224,16 @@ CREATE TABLE solicitacao_edicao (
     CONSTRAINT fk_solicitacao_edicao_gestor
         FOREIGN KEY (id_gestor)
         REFERENCES usuario(id_usuario),
+
+    CONSTRAINT fk_solicitacao_edicao_item
+        FOREIGN KEY (id_item)
+        REFERENCES item_pedido(id_item)
+        ON DELETE SET NULL,
+
+    CONSTRAINT fk_solicitacao_edicao_prato_novo
+        FOREIGN KEY (id_prato_novo)
+        REFERENCES prato(id_prato)
+        ON DELETE SET NULL,
 
     -- solicitação pendente não tem data de resposta; as demais precisam ter
     CONSTRAINT chk_solicitacao_resposta

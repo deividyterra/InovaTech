@@ -9,5 +9,12 @@ public record SolicitacaoEdicaoResponse (
     String garcom,
     String descricao,
     String status,
-    LocalDateTime criadaEm
+    LocalDateTime criadaEm,
+    //alteração estruturada pedida pelo garçom (nulos quando ele só descreveu a alteração).
+    Integer idItem,
+    String pratoAtual,
+    Integer idPratoNovo,
+    String pratoNovo,
+    String nomeComandaAtual,
+    String nomeComandaNova
 ){}

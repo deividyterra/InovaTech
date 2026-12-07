@@ -12,8 +12,19 @@ import java.util.List;
 public record EditarPedidoRequest(
         @NotEmpty
         @Valid
-        List<ItemEdicaoRequest> itens
+        List<ItemEdicaoRequest> itens,
+        //opcional: novo nome do cliente na comanda; nulo ou vazio mantém o atual.
+        @Size(max = 100)
+        String nomeComanda
 ) {
+
+    //limpa o nome do cliente e trata o vazio como "sem alteração".
+    public EditarPedidoRequest {
+        nomeComanda = nomeComanda == null ? null : Sanitizer.texto(nomeComanda);
+        if (nomeComanda != null && nomeComanda.isEmpty()) {
+            nomeComanda = null;
+        }
+    }
 
     public record ItemEdicaoRequest(
             Integer id,

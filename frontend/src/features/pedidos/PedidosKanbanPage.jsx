@@ -9,6 +9,7 @@ import {
   consultarPedidosEntregues,
   editarPedido,
   excluirPedido,
+  aceitarSolicitacaoPedido,
   recusarSolicitacaoPedido,
   registrarPagamentoPedido,
 } from "../../services/pedidos.api";
@@ -126,6 +127,7 @@ export default function PedidosKanbanPage() {
   // Itens em edição pelo gestor; novos itens não têm `id` e recebem uma `chave` local.
   const [itensEdicao, setItensEdicao] = useState([]);
   const [novoItemPratoId, setNovoItemPratoId] = useState("");
+  const [nomeClienteEdicao, setNomeClienteEdicao] = useState("");
 
   // Modal de confirmação de exclusão
   const [modalExcluirAberto, setModalExcluirAberto] = useState(false);
@@ -329,6 +331,7 @@ export default function PedidosKanbanPage() {
     );
     const primeiroDisponivel = pratosDisponiveis.find((p) => p.disponivel);
     setNovoItemPratoId(primeiroDisponivel ? String(primeiroDisponivel.id) : "");
+    setNomeClienteEdicao(pedidoAtual.nomeComanda || "");
     setModoAlterarPrato(true);
   }
 
@@ -377,7 +380,7 @@ export default function PedidosKanbanPage() {
 
     setProcessando(true);
     try {
-      await editarPedido(pedidoAtual.idNumerico, itensEdicao);
+      await editarPedido(pedidoAtual.idNumerico, itensEdicao, { nomeComanda: nomeClienteEdicao });
       setModoAlterarPrato(false);
       await carregarDados(true);
       setToastAviso({
@@ -392,6 +395,27 @@ export default function PedidosKanbanPage() {
   }
 
   /* ---- Solicitações do garçom ---- */
+
+  // Aplica a troca de prato e/ou de nome pedida pelo garçom e aceita a solicitação.
+  async function handleAceitarSolicitacao() {
+    const solicitacao = pedidoAtual?.solicitacao;
+    if (!solicitacao?.id || processando) return;
+
+    setProcessando(true);
+    try {
+      await aceitarSolicitacaoPedido(solicitacao.id);
+      setModoAlterarPrato(false);
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id} atualizado`,
+        mensagem: `Alteração aplicada e ${pedidoAtual.garcom.split(" ")[0]} notificado.`,
+      });
+    } catch (err) {
+      avisarErro(`Pedido #${pedidoAtual.id}`, err, "Não foi possível aplicar a alteração.");
+    } finally {
+      setProcessando(false);
+    }
+  }
 
   async function handleRecusarSolicitacao() {
     const solicitacao = pedidoAtual?.solicitacao;
@@ -443,10 +467,11 @@ export default function PedidosKanbanPage() {
 
   /* ---- Pagamento (Caixa) ---- */
 
-  async function handleRegistrarPagamento() {
-    if (!pedidoAtual || processando) return;
+  // Chamado pelo botão da tela de detalhes ou direto pelo cartão da coluna "Entregue".
+  async function handleRegistrarPagamento(pedido = pedidoAtual) {
+    if (!pedido || processando) return;
 
-    const pago = pedidoAtual;
+    const pago = pedido;
     setProcessando(true);
     try {
       const pagamento = await registrarPagamentoPedido(pago.idNumerico);
@@ -734,6 +759,18 @@ export default function PedidosKanbanPage() {
 
                 {ehGestor && modoAlterarPrato && pedidoAtual.status !== "ENCERRADO" && (
                   <div className="kb-alterar-box">
+                    <label className="kb-campo">
+                      <span>Nome do cliente</span>
+                      <input
+                        type="text"
+                        className="kb-input"
+                        maxLength={100}
+                        placeholder="Nome de quem pediu"
+                        value={nomeClienteEdicao}
+                        onChange={(e) => setNomeClienteEdicao(e.target.value)}
+                      />
+                    </label>
+
                     <div className="kb-campo">
                       <span>Itens do pedido</span>
                       <ul className="kb-itens kb-itens--edicao">
@@ -872,7 +909,7 @@ export default function PedidosKanbanPage() {
                           type="button"
                           className="kb-btn kb-btn--verde"
                           disabled={processando}
-                          onClick={handleRegistrarPagamento}
+                          onClick={() => handleRegistrarPagamento()}
                         >
                           {processando ? "Registrando..." : "Registrar pagamento"}
                         </button>
@@ -953,20 +990,57 @@ export default function PedidosKanbanPage() {
                     {pedidoAtual.solicitacao.descricao}
                   </p>
 
+                  {(pedidoAtual.solicitacao.pratoNovo || pedidoAtual.solicitacao.nomeComandaNova) && (
+                    <ul className="kb-alteracao-pedida">
+                      {pedidoAtual.solicitacao.pratoNovo && (
+                        <li>
+                          <span>Prato</span>
+                          <strong>
+                            {pedidoAtual.solicitacao.pratoAtual || "Item removido"} →{" "}
+                            {pedidoAtual.solicitacao.pratoNovo}
+                          </strong>
+                        </li>
+                      )}
+                      {pedidoAtual.solicitacao.nomeComandaNova && (
+                        <li>
+                          <span>Nome do cliente</span>
+                          <strong>
+                            {pedidoAtual.solicitacao.nomeComandaAtual || "—"} →{" "}
+                            {pedidoAtual.solicitacao.nomeComandaNova}
+                          </strong>
+                        </li>
+                      )}
+                    </ul>
+                  )}
+
                   {ehGestor && (
                     <>
                       <p className="kb-edicao-pendente__subaviso">
-                        Ao salvar a edição dos itens, a solicitação é aceita e{" "}
-                        {pedidoAtual.garcom.split(" ")[0]} é avisado.
+                        {pedidoAtual.solicitacao.aplicavel
+                          ? "Ao aprovar, a alteração é aplicada no pedido"
+                          : "Ao salvar a edição dos itens, a solicitação é aceita"}{" "}
+                        e {pedidoAtual.garcom.split(" ")[0]} é avisado.
                       </p>
                       <div className="kb-edicao-pendente__acoes">
+                        {pedidoAtual.solicitacao.aplicavel && (
+                          <button
+                            type="button"
+                            className="kb-btn kb-btn--verde"
+                            disabled={processando}
+                            onClick={handleAceitarSolicitacao}
+                          >
+                            {processando ? "Aplicando..." : "Aprovar e aplicar"}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="kb-btn kb-btn--verde"
+                          className={`kb-btn ${
+                            pedidoAtual.solicitacao.aplicavel ? "kb-btn--neutro" : "kb-btn--verde"
+                          }`}
                           disabled={processando}
                           onClick={abrirEditorItens}
                         >
-                          Editar itens do pedido
+                          {pedidoAtual.solicitacao.aplicavel ? "Editar à mão" : "Editar itens do pedido"}
                         </button>
                         <button
                           type="button"
@@ -1221,6 +1295,32 @@ export default function PedidosKanbanPage() {
 
                               {pedido.notaColuna && (
                                 <p className="kb-pedido-card__nota">{pedido.notaColuna}</p>
+                              )}
+
+                              {ehCaixa && pedido.status === "ENTREGUE" && (
+                                <button
+                                  type="button"
+                                  className="kb-btn kb-btn--verde kb-pedido-card__pagar"
+                                  disabled={processando}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRegistrarPagamento(pedido);
+                                  }}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                >
+                                  {processando ? (
+                                    "Registrando..."
+                                  ) : (
+                                    <>
+                                      <span>Registrar pagamento</span>
+                                      <strong>
+                                        {entreguesPorPedido[pedido.id]
+                                          ? formatarMoeda(entreguesPorPedido[pedido.id].valorTotal)
+                                          : "—"}
+                                      </strong>
+                                    </>
+                                  )}
+                                </button>
                               )}
                             </article>
                           ))}

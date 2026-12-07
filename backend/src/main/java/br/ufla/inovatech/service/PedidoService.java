@@ -262,11 +262,92 @@ public class PedidoService {
         return paraSolicitacaoResponse(solicitacao);
     }
 
-    //aplica a edição do gestor nos itens do pedido e ajusta o estoque pela diferença.
+    //aplica a edição do gestor no pedido e aceita as solicitações de edição que estavam pendentes.
     @Transactional
     public PedidoKanbanResponse editarPedido(Integer idPedido, EditarPedidoRequest request, UsuarioTokenDTO gestor) {
         Pedido pedido = buscarPedidoNaoEncerrado(idPedido, "Pedidos no Status Encerrado não podem ser editados");
+        LocalDateTime agora = aplicarEdicao(pedido, request, gestor);
 
+        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByPedidoIdAndTipoAndStatus(pedido.getId(), "EDICAO", "PENDENTE")) {
+            responderSolicitacao(s, "ACEITA", gestor.id());
+        }
+        encerrarSolicitacoesRespondidas(pedido.getId());
+        notificacaoService.notificarPedidoEditado(pedido);
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        return paraKanbanResponse(pedido, agora);
+    }
+
+    //o gestor aceita a solicitação de edição e o sistema aplica a troca de prato e/ou o novo nome do cliente pedidos pelo garçom.
+    @Transactional
+    public SolicitacaoEdicaoResponse aceitarSolicitacao(Integer idSolicitacao, UsuarioTokenDTO gestor) {
+        SolicitacaoEdicao solicitacao = solicitacaoEdicaoRepository.findById(idSolicitacao).orElse(null);
+        if (solicitacao == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada");
+        }
+        if (!"PENDENTE".equals(solicitacao.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A Solicitação já foi respondida");
+        }
+        if ("EXCLUSAO".equals(solicitacao.getTipo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Para aceitar uma Solicitação de exclusão, exclua o Pedido");
+        }
+        boolean trocaPrato = solicitacao.getPratoNovo() != null;
+        if (!trocaPrato && solicitacao.getNomeComandaNova() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A Solicitação só descreve a alteração; aplique-a editando os itens do Pedido");
+        }
+
+        Pedido pedido = buscarPedidoNaoEncerrado(solicitacao.getPedido().getId(),
+                "Pedidos no Status Encerrado não podem ser editados");
+        Integer idItemTrocado = solicitacao.getItem() != null ? solicitacao.getItem().getId() : null;
+        if (trocaPrato && !contemItem(pedido, idItemTrocado)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "O Item da Solicitação não está mais no Pedido");
+        }
+        String pratoTrocado = trocaPrato ? solicitacao.getItem().getPrato().getNome() : null;
+        String nomeAnterior = pedido.getNomeComanda();
+        //o item trocado sai do pedido, então a solicitação deixa de apontar para ele antes da edição.
+        solicitacao.setItem(null);
+
+        //mantém os demais itens como estão e troca o prato do item pedido, com a mesma quantidade e observação.
+        List<EditarPedidoRequest.ItemEdicaoRequest> itens = new ArrayList<>();
+        for (ItemPedido i : pedido.getItens()) {
+            if (trocaPrato && i.getId().equals(idItemTrocado)) {
+                itens.add(new EditarPedidoRequest.ItemEdicaoRequest(null, solicitacao.getPratoNovo().getId(),
+                        i.getQuantidade(), i.getObservacao()));
+            } else {
+                itens.add(new EditarPedidoRequest.ItemEdicaoRequest(i.getId(), null, i.getQuantidade(), i.getObservacao()));
+            }
+        }
+        aplicarEdicao(pedido, new EditarPedidoRequest(itens, solicitacao.getNomeComandaNova()), gestor);
+
+        responderSolicitacao(solicitacao, "ACEITA", gestor.id());
+        encerrarSolicitacoesRespondidas(pedido.getId());
+        notificacaoService.notificarPedidoEditado(pedido);
+
+        eventos.publishEvent(new KanbanAlteradoEvento());
+        //responde com a alteração como foi pedida (prato e nome anteriores e novos).
+        return new SolicitacaoEdicaoResponse(solicitacao.getId(), pedido.getId(), solicitacao.getTipo(),
+                solicitacao.getGarcom().getNome(), solicitacao.getDescricao(), solicitacao.getStatus(), solicitacao.getCriadaEm(),
+                idItemTrocado, pratoTrocado,
+                trocaPrato ? solicitacao.getPratoNovo().getId() : null,
+                trocaPrato ? solicitacao.getPratoNovo().getNome() : null,
+                nomeAnterior, solicitacao.getNomeComandaNova());
+    }
+
+    //informa se o item ainda faz parte do pedido.
+    private boolean contemItem(Pedido pedido, Integer idItem) {
+        if (idItem == null) return false;
+        for (ItemPedido i : pedido.getItens()) {
+            if (i.getId().equals(idItem)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    //aplica nos itens do pedido a edição informada, ajusta o estoque pela diferença e registra quem editou.
+    private LocalDateTime aplicarEdicao(Pedido pedido, EditarPedidoRequest request, UsuarioTokenDTO gestor) {
         Map<Integer, ItemPedido> atuais = new HashMap<>();
         for (ItemPedido item : pedido.getItens()) {
             atuais.put(item.getId(), item);
@@ -324,20 +405,16 @@ public class PedidoService {
             }
         }
 
+        if (request.nomeComanda() != null) {
+            pedido.setNomeComanda(request.nomeComanda());
+        }
+
         LocalDateTime agora = LocalDateTime.now();
         atualizarStatusAposEdicao(pedido, gestor.id());
         pedido.setUltimoEditor(usuarioRepository.getReferenceById(gestor.id()));
         pedido.setEditadoEm(agora);
         pedidoRepository.save(pedido);
-
-        for (SolicitacaoEdicao s : solicitacaoEdicaoRepository.findByPedidoIdAndTipoAndStatus(pedido.getId(), "EDICAO", "PENDENTE")) {
-            responderSolicitacao(s, "ACEITA", gestor.id());
-        }
-        encerrarSolicitacoesRespondidas(pedido.getId());
-        notificacaoService.notificarPedidoEditado(pedido);
-
-        eventos.publishEvent(new KanbanAlteradoEvento());
-        return paraKanbanResponse(pedido, agora);
+        return agora;
     }
 
     //exclui o pedido que ainda não foi encerrado.
@@ -487,6 +564,9 @@ public class PedidoService {
         solicitacao.setGarcom(pedido.getGarcom());
         solicitacao.setDescricao(request.descricao());
         solicitacao.setTipo(tipo);
+        if ("EDICAO".equals(tipo)) {
+            preencherAlteracao(solicitacao, pedido, request);
+        }
         solicitacao.setStatus("PENDENTE");
         solicitacao.setCriadaEm(LocalDateTime.now());
         solicitacaoEdicaoRepository.save(solicitacao);
@@ -634,8 +714,45 @@ public class PedidoService {
 
     //converte a solicitação de edição ou exclusão para a resposta da API.
     private SolicitacaoEdicaoResponse paraSolicitacaoResponse(SolicitacaoEdicao s) {
+        ItemPedido item = s.getItem();
+        Prato pratoNovo = s.getPratoNovo();
         return new SolicitacaoEdicaoResponse(s.getId(), s.getPedido().getId(), s.getTipo(), s.getGarcom().getNome(),
-                s.getDescricao(), s.getStatus(), s.getCriadaEm());
+                s.getDescricao(), s.getStatus(), s.getCriadaEm(),
+                item != null ? item.getId() : null,
+                item != null ? item.getPrato().getNome() : null,
+                pratoNovo != null ? pratoNovo.getId() : null,
+                pratoNovo != null ? pratoNovo.getNome() : null,
+                s.getPedido().getNomeComanda(),
+                s.getNomeComandaNova());
+    }
+
+    //valida e guarda a alteração pedida pelo garçom: troca do prato de um item e/ou novo nome do cliente.
+    private void preencherAlteracao(SolicitacaoEdicao solicitacao, Pedido pedido, SolicitacaoEdicaoRequest request) {
+        if ((request.idItem() == null) != (request.idPratoNovo() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Para trocar o prato, informe o Item do Pedido e o novo prato");
+        }
+        if (request.idItem() != null) {
+            ItemPedido item = null;
+            for (ItemPedido i : pedido.getItens()) {
+                if (i.getId().equals(request.idItem())) {
+                    item = i;
+                }
+            }
+            if (item == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Item do Pedido não encontrado neste Pedido");
+            }
+            Prato pratoNovo = buscarPrato(request.idPratoNovo());
+            if (pratoNovo.getId().equals(item.getPrato().getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Escolha um prato diferente do atual");
+            }
+            solicitacao.setItem(item);
+            solicitacao.setPratoNovo(pratoNovo);
+        }
+        String nomeNovo = request.nomeComandaNova();
+        if (nomeNovo != null && !nomeNovo.equals(pedido.getNomeComanda())) {
+            solicitacao.setNomeComandaNova(nomeNovo);
+        }
     }
 
     //soma o valor de cada item para chegar ao valor total do pedido.

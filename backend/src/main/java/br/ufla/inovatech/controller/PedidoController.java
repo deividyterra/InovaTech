@@ -142,6 +142,19 @@ public class PedidoController {
         return ResponseEntity.ok(pedidoService.recusarSolicitacao(id, tokenService.extrairUsuario(token)));
     }
 
+    //o gestor de pedidos aceita uma solicitação de edição e a troca de prato e/ou de nome pedida pelo garçom é aplicada.
+    @PutMapping("/solicitacao/{id}/aceite")
+    public ResponseEntity<SolicitacaoEdicaoResponse> aceitarSolicitacao(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Integer id) {
+        String token = Sanitizer.token(authorization);
+        HttpStatus status = pedidoService.validarPerfil(token, "GESTOR_PEDIDOS");
+        if (status != HttpStatus.OK) {
+            return ResponseEntity.status(status).build();
+        }
+        return ResponseEntity.ok(pedidoService.aceitarSolicitacao(id, tokenService.extrairUsuario(token)));
+    }
+
     //o gestor de pedidos edita os itens de um pedido que ainda não foi encerrado.
     @PutMapping("/{id}")
     public ResponseEntity<PedidoKanbanResponse> editar(
