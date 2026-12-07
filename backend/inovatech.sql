@@ -365,5 +365,55 @@ VALUES (
     'ADMINISTRADOR',
     TRUE,
     TRUE
-)
+),
+	('Marina Costa',      '11122233344', 'marina.costa@padrebueno.com',      'marina.costa',      '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'ADMINISTRADOR',  FALSE, TRUE),
+    ('Rafael Mendes',     '22233344455', 'rafael.mendes@padrebueno.com',     'rafael.mendes',     '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GESTOR_PEDIDOS', FALSE, TRUE),
+    ('Clara Nunes',       '33344455566', 'clara.nunes@padrebueno.com',       'clara.nunes',       '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GARCOM',         FALSE, TRUE),
+    ('Pedro Silva',       '44455566677', 'pedro.silva@padrebueno.com',       'pedro.silva',       '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'GARCOM',         FALSE, TRUE),
+    ('Beatriz Oliveira',  '55566677788', 'beatriz.oliveira@padrebueno.com',  'beatriz.oliveira',  '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CHEF_COZINHA',   FALSE, TRUE),
+    ('André Lima',        '66677788899', 'andre.lima@padrebueno.com',        'andre.lima',        '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CHEF_COZINHA',   FALSE, TRUE),
+    ('Fernanda Ribeiro',  '77788899900', 'fernanda.ribeiro@padrebueno.com',  'fernanda.ribeiro',  '$2a$10$8K1p/a0dL1LXMIgoEDFrwOfMQ1.k8sA7f5fL5M5q3x5.Y2.Z1w2eG', 'CAIXA',          FALSE, TRUE)
+	
 ON CONFLICT (login_usuario) DO NOTHING;
+
+-- =====================================================================
+-- INGREDIENTES, PRATO E FICHA TÉCNICA (Risoto de Cogumelos - Inteiros)
+-- =====================================================================
+
+-- 1. Ingredientes (20 KG cada)
+INSERT INTO ingrediente (nome, unidade_medida, quantidade_estoque)
+VALUES
+    ('Arroz',     'KG', 20),
+    ('Cogumelos', 'KG', 20)
+ON CONFLICT (nome) DO UPDATE
+    SET unidade_medida     = EXCLUDED.unidade_medida,
+        quantidade_estoque = EXCLUDED.quantidade_estoque,
+        atualizado_em      = NOW();
+
+-- 2. Prato
+INSERT INTO prato (nome, descricao, preco, ativo)
+VALUES (
+    'Risoto de Cogumelos',
+    'Risoto cremoso preparado com arroz arbóreo e cogumelos frescos salteados.',
+    55,
+    TRUE
+)
+ON CONFLICT (nome) DO UPDATE
+    SET descricao = EXCLUDED.descricao,
+        preco     = EXCLUDED.preco,
+        ativo     = TRUE;
+
+-- 3. Ficha técnica (5 KG de cada ingrediente por prato)
+INSERT INTO prato_ingrediente (id_prato, id_ingrediente, quantidade)
+SELECT p.id_prato, i.id_ingrediente, 5
+FROM prato p, ingrediente i
+WHERE p.nome = 'Risoto de Cogumelos' AND i.nome = 'Arroz'
+ON CONFLICT (id_prato, id_ingrediente) DO UPDATE
+    SET quantidade = EXCLUDED.quantidade;
+
+INSERT INTO prato_ingrediente (id_prato, id_ingrediente, quantidade)
+SELECT p.id_prato, i.id_ingrediente, 5
+FROM prato p, ingrediente i
+WHERE p.nome = 'Risoto de Cogumelos' AND i.nome = 'Cogumelos'
+ON CONFLICT (id_prato, id_ingrediente) DO UPDATE
+    SET quantidade = EXCLUDED.quantidade;
