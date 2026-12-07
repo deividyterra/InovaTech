@@ -1,4 +1,5 @@
 import { IMAGEM_PADRAO_PRATO } from "./pratos.api";
+import { encerrarSessaoLocal } from "./sessao";
 
 const BASE_PEDIDO = "/api/pedido";
 const BASE_NOTIFICACAO = "/api/notificacao";
@@ -45,16 +46,27 @@ async function tratarResposta(response) {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error("Sessão expirada. Faça login novamente para continuar.");
+      // A sessão fica na memória do backend: expira por inatividade e some quando a API reinicia,
+      // mesmo com o JWT ainda dentro da validade. Sem isso, as telas ficavam vazias sem aviso.
+      encerrarSessaoLocal();
+      if (window.location.pathname !== "/login") {
+        window.location.assign("/login");
+      }
+      const erro = new Error("Sessão expirada. Faça login novamente para continuar.");
+      erro.status = 401;
+      throw erro;
     }
     if (response.status === 403) {
       throw new Error("Seu perfil não possui permissão para realizar esta ação.");
     }
 
     const mensagem =
+      // Erros de validação por campo vêm primeiro: o "message" do Spring é genérico
+      // ("Validation failed for object=...") e esconde o motivo real.
+      (Array.isArray(dados?.errors) &&
+        [...new Set(dados.errors.map((e) => e?.defaultMessage).filter(Boolean))].join(" · ")) ||
       dados?.message ||
       dados?.erro ||
-      (Array.isArray(dados?.errors) && dados.errors[0]?.defaultMessage) ||
       `Erro ${response.status} ao comunicar com o servidor.`;
     const erro = new Error(mensagem);
     erro.status = response.status;
@@ -141,12 +153,15 @@ function normalizarPedidoKanban(p, solicitacoesMap = {}) {
   return {
     id: String(p.id),
     idNumerico: p.id,
+    nomeComanda: p.nomeComanda || "",
     status: statusFront,
     statusApi: p.status,
     prato: pratoPrincipal,
     mesa: mesaFormatada,
     cliente: clienteFormatado,
     garcom: p.garcom || "Atendimento",
+    idGarcom: p.idGarcom ?? null,
+    gestorResponsavel: p.gestorResponsavel || "Não atribuído",
     cozinheiro,
     statusTempo: formatarTempoEspera(p.tempoEsperaSegundos, p.status),
     tempoEsperaSegundos: Number(p.tempoEsperaSegundos || 0),
@@ -170,19 +185,59 @@ function normalizarPedidoKanban(p, solicitacoesMap = {}) {
    ENDPOINTS DE PEDIDO (/api/pedido)
 ======================== */
 
-export async function consultarKanbanPedidos() {
-  const [resKanban, notificacoes] = await Promise.all([
+function normalizarSolicitacao(s, notificacoes = []) {
+  const notificacao = notificacoes.find(
+    (n) => n.tipo === "SOLICITACAO_EDICAO" && Number(n.idPedido) === Number(s.idPedido)
+  );
+  const isExclusao = s.tipo === "EXCLUSAO";
+  return {
+    id: s.id,
+    notificacaoId: notificacao?.id ?? null,
+    tipo: isExclusao ? "EXCLUSAO" : "EDICAO",
+    autor: s.garcom || "Garçom",
+    tempo: formatarHora(s.criadaEm),
+    solicitadoEm: formatarHora(s.criadaEm),
+    descricao: s.descricao,
+    aviso: isExclusao ? "O pedido não poderá ser desfeito." : undefined,
+    // Alteração estruturada pedida pelo garçom: o gestor aplica com um clique ao aceitar.
+    pratoAtual: s.pratoAtual || null,
+    pratoNovo: s.pratoNovo || null,
+    nomeComandaAtual: s.nomeComandaAtual || null,
+    nomeComandaNova: s.nomeComandaNova || null,
+    aplicavel: !isExclusao && Boolean(s.idPratoNovo || s.nomeComandaNova),
+  };
+}
+
+/**
+ * Consulta o quadro Kanban.
+ * Com `incluirSolicitacoes` (perfil Gestor de pedidos), as solicitações pendentes vêm de
+ * /pedido/solicitacoes, que traz o id necessário para recusar; sem ele, são deduzidas das notificações.
+ */
+export async function consultarKanbanPedidos({ incluirSolicitacoes = false } = {}) {
+  const [resKanban, notificacoes, solicitacoes] = await Promise.all([
     fetchComTimeout(`${BASE_PEDIDO}/kanban`, {
       method: "GET",
       headers: getAuthHeaders(),
     }),
     consultarNotificacoes().catch(() => []),
+    incluirSolicitacoes
+      ? consultarSolicitacoesPendentes().catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const colunas = await tratarResposta(resKanban);
 
   const solicitacoesMap = {};
-  for (const n of notificacoes) {
+  if (Array.isArray(solicitacoes)) {
+    for (const s of solicitacoes) {
+      const chave = String(s.idPedido);
+      // Se houver edição e exclusão pendentes no mesmo pedido, a exclusão tem prioridade na revisão.
+      if (solicitacoesMap[chave]?.tipo === "EXCLUSAO") continue;
+      solicitacoesMap[chave] = normalizarSolicitacao(s, notificacoes);
+    }
+  }
+
+  for (const n of Array.isArray(solicitacoes) ? [] : notificacoes) {
     if (n.tipo === "SOLICITACAO_EDICAO" && n.idPedido && !n.lida) {
       const isExclusao = /exclu/i.test(n.mensagem || "");
       solicitacoesMap[String(n.idPedido)] = {
@@ -210,11 +265,30 @@ export async function consultarKanbanPedidos() {
   return todosPedidos;
 }
 
-export async function solicitarEdicaoPedido(idPedido, descricao) {
+/**
+ * Solicita a edição do pedido. Além da descrição, o garçom pode pedir uma alteração que o gestor
+ * aplica com um clique ao aceitar: trocar o prato de um item ({ idItem, idPratoNovo }) e/ou
+ * o nome do cliente ({ nomeComandaNova }).
+ */
+export async function solicitarEdicaoPedido(idPedido, descricao, alteracao = {}) {
   const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/solicitacao-edicao`, {
     method: "POST",
     headers: getAuthHeaders(),
-    body: JSON.stringify({ descricao: descricao.trim() }),
+    body: JSON.stringify({
+      descricao: descricao.trim(),
+      idItem: alteracao.idItem ? Number(alteracao.idItem) : null,
+      idPratoNovo: alteracao.idPratoNovo ? Number(alteracao.idPratoNovo) : null,
+      nomeComandaNova: alteracao.nomeComandaNova?.trim() || null,
+    }),
+  });
+  return tratarResposta(res);
+}
+
+/** O gestor aceita a solicitação e a troca de prato e/ou de nome pedida pelo garçom é aplicada. */
+export async function aceitarSolicitacaoPedido(idSolicitacao) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/solicitacao/${idSolicitacao}/aceite`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
   });
   return tratarResposta(res);
 }
@@ -247,6 +321,135 @@ export async function criarPedidoGarcom({ numeroMesa, nomeComanda, itens }) {
 
   const criado = await tratarResposta(res);
   return { fallbackLocal: false, dados: criado };
+}
+
+/* ========================
+   SOLICITAÇÕES DO GARÇOM E RESPOSTA DO GESTOR
+======================== */
+
+export async function solicitarExclusaoPedido(idPedido, descricao) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/solicitacao-exclusao`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ descricao: descricao.trim() }),
+  });
+  return tratarResposta(res);
+}
+
+export async function consultarSolicitacoesPendentes() {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/solicitacoes`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+  });
+  const lista = await tratarResposta(res);
+  return Array.isArray(lista) ? lista : [];
+}
+
+export async function recusarSolicitacaoPedido(idSolicitacao) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/solicitacao/${idSolicitacao}/recusa`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+  });
+  return tratarResposta(res);
+}
+
+/* ========================
+   GESTÃO DO PEDIDO (GESTOR DE PEDIDOS)
+======================== */
+
+/**
+ * Substitui os itens do pedido. Itens existentes vão com `id` (só quantidade e observação
+ * podem mudar, e apenas enquanto estiverem na fila); itens novos vão sem `id` e com `idPrato`.
+ * Itens ausentes da lista são removidos.
+ */
+export async function editarPedido(idPedido, itens, { nomeComanda } = {}) {
+  const payload = {
+    itens: itens.map((i) => ({
+      id: i.id ?? null,
+      idPrato: i.id ? null : Number(i.idPrato),
+      quantidade: Number(i.quantidade || 1),
+      observacao: i.observacao?.trim() || null,
+    })),
+    // Vazio ou ausente mantém o nome atual do cliente.
+    nomeComanda: nomeComanda?.trim() || null,
+  };
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return tratarResposta(res);
+}
+
+export async function excluirPedido(idPedido) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  return tratarResposta(res);
+}
+
+export async function consultarChefs() {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/chefs`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+  });
+  const lista = await tratarResposta(res);
+  return Array.isArray(lista) ? lista : [];
+}
+
+export async function alocarChefItemPedido(idItem, idChef) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/item/${idItem}/chef`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ idChef: Number(idChef) }),
+  });
+  return tratarResposta(res);
+}
+
+/* ========================
+   ENTREGA (GARÇOM) E PAGAMENTO (CAIXA)
+======================== */
+
+export async function registrarEntregaPedido(idPedido) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/entrega`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+  });
+  return tratarResposta(res);
+}
+
+function montarFiltroEntregues({ mesa, comanda } = {}) {
+  const params = new URLSearchParams();
+  if (mesa) params.set("mesa", String(mesa));
+  if (comanda?.trim()) params.set("comanda", comanda.trim());
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export async function consultarPedidosEntregues(filtro) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/entregues${montarFiltroEntregues(filtro)}`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+  });
+  const lista = await tratarResposta(res);
+  return Array.isArray(lista) ? lista : [];
+}
+
+export async function consultarTotalEntregues(filtro) {
+  const res = await fetchComTimeout(
+    `${BASE_PEDIDO}/entregues/total${montarFiltroEntregues(filtro)}`,
+    { method: "GET", headers: getAuthHeaders() }
+  );
+  return tratarResposta(res);
+}
+
+export async function registrarPagamentoPedido(idPedido) {
+  const res = await fetchComTimeout(`${BASE_PEDIDO}/${idPedido}/pagamento`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+  return tratarResposta(res);
 }
 
 /* ========================

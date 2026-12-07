@@ -1,20 +1,27 @@
 package br.ufla.inovatech.repository;
 
-import br.ufla.inovatech.model.Pedido;
-import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
+import br.ufla.inovatech.model.Pedido;
+import jakarta.persistence.LockModeType;
 
 public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
     //lista os pedidos fora do status informado, dos mais antigos para os mais novos.
     List<Pedido> findByStatusNotOrderByCriadoEmAsc(String status);
+
+    //lista todos os pedidos, dos mais antigos para os mais novos.
+    List<Pedido> findAllByOrderByCriadoEmAsc();
+
+    //conta os pedidos ativos vinculados ao gestor informado.
+    long countByGestorResponsavel_IdAndStatusNot(Integer idGestor, String status);
 
     //lista os pedidos no status informado, na ordem em que foram entregues.
     List<Pedido> findByStatusOrderByEntregueEmAsc(String status);

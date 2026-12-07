@@ -6,7 +6,9 @@ import {
   consultarNotificacoes,
   criarPedidoGarcom,
   marcarNotificacaoLida,
+  registrarEntregaPedido,
   solicitarEdicaoPedido,
+  solicitarExclusaoPedido,
 } from "../../services/pedidos.api";
 import { listarPratosCardapio } from "../../services/pratos.api";
 import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
@@ -63,6 +65,7 @@ function adaptarPedidoKanbanParaGarcom(p) {
     imagem: p.imagem,
     cliente: p.cliente,
     garcom: p.garcom || "Atendimento",
+    idGarcom: p.idGarcom ?? null,
     cozinha: p.cozinheiro || "não alocado",
     status: statusGarcom,
     segundosRestantes: restante,
@@ -73,6 +76,8 @@ function adaptarPedidoKanbanParaGarcom(p) {
           detalhe: p.solicitacao.descricao,
         }
       : null,
+    itens: Array.isArray(p.itens) ? p.itens : [],
+    nomeComanda: p.nomeComanda || "",
     entreguePor: statusGarcom === "entregue" ? p.garcom : null,
     entregueHora: statusGarcom === "entregue" ? p.criadoEm : null,
   };
@@ -89,6 +94,7 @@ export default function GarcomPedidosPage() {
   const garcomLogado = useMemo(() => {
     const nome = sessao?.nome || "";
     return {
+      id: sessao?.id ?? null,
       nome,
       primeiroNome: nome.split(" ")[0] || "",
       perfil: sessao?.perfil || "",
@@ -109,6 +115,7 @@ export default function GarcomPedidosPage() {
   const [pedidos, setPedidos] = useState([]);
   const [pratosCardapio, setPratosCardapio] = useState([]);
   const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   const [abaFiltroPedidos, setAbaFiltroPedidos] = useState("meus"); // "meus" | "todos"
@@ -129,6 +136,10 @@ export default function GarcomPedidosPage() {
   const [pedidoEdicaoId, setPedidoEdicaoId] = useState(null);
   const [textoEdicao, setTextoEdicao] = useState("");
   const [erroEdicao, setErroEdicao] = useState("");
+  // Alteração que o gestor aplica com um clique ao aceitar: troca de prato e/ou novo nome do cliente.
+  const [itemTrocaId, setItemTrocaId] = useState("");
+  const [pratoNovoId, setPratoNovoId] = useState("");
+  const [nomeClienteNovo, setNomeClienteNovo] = useState("");
 
   // Sheet: Solicitar exclusão
   const [pedidoExclusaoId, setPedidoExclusaoId] = useState(null);
@@ -144,6 +155,7 @@ export default function GarcomPedidosPage() {
 
       setPratosCardapio(listaPratos);
       setPedidos(listaKanban.map(adaptarPedidoKanbanParaGarcom));
+      setErroCarga("");
 
       // Verifica se há notificação de PEDIDO_PRONTO pendente
       const pronta = notificacoes.find((n) => n.tipo === "PEDIDO_PRONTO" && !n.lida);
@@ -160,8 +172,10 @@ export default function GarcomPedidosPage() {
           imagem: pedidoPronto?.imagem || listaPratos[0]?.imagem || "",
         });
       }
-    } catch {
-      // Mantém estado atual em caso de oscilação de rede
+    } catch (err) {
+      // Mantém os pedidos já exibidos em caso de oscilação de rede, mas informa a falha
+      // (antes o erro era engolido e a lista ficava vazia sem explicação).
+      setErroCarga(err?.message || "Não foi possível carregar os pedidos.");
     } finally {
       if (!silencioso) setCarregando(false);
     }
@@ -197,13 +211,14 @@ export default function GarcomPedidosPage() {
     return () => clearInterval(intervalo);
   }, [temAcesso]);
 
+  // Identifica os pedidos do garçom logado pelo id do usuário (vem no token e no kanban).
+  // Comparar pelo nome falhava, pois a sessão podia guardar o login no lugar do nome.
   const meusPedidos = useMemo(
     () =>
-      pedidos.filter(
-        (p) =>
-          p.garcom.toLowerCase() === garcomLogado.nome.toLowerCase() ||
-          (garcomLogado.primeiroNome &&
-            p.garcom.toLowerCase().startsWith(garcomLogado.primeiroNome.toLowerCase()))
+      pedidos.filter((p) =>
+        p.idGarcom != null && garcomLogado.id != null
+          ? Number(p.idGarcom) === Number(garcomLogado.id)
+          : p.garcom.toLowerCase() === garcomLogado.nome.toLowerCase()
       ),
     [pedidos, garcomLogado]
   );
@@ -325,21 +340,45 @@ export default function GarcomPedidosPage() {
     setPedidoEdicaoId(pedido.id);
     setTextoEdicao("");
     setErroEdicao("");
+    setItemTrocaId(pedido.itens?.[0] ? String(pedido.itens[0].id) : "");
+    setPratoNovoId("");
+    setNomeClienteNovo(pedido.nomeComanda || "");
   }
 
   async function handleEnviarSolicitacaoEdicao(e) {
     e.preventDefault();
     if (!pedidoEmEdicao || enviando) return;
 
-    if (textoEdicao.trim().length < 5) {
-      setErroEdicao("Descreva o que deve mudar no pedido para o gestor revisar.");
+    const itemTroca = (pedidoEmEdicao.itens || []).find((i) => String(i.id) === String(itemTrocaId));
+    const pratoNovo = pratosCardapio.find((p) => String(p.id) === String(pratoNovoId));
+    const trocaPrato = Boolean(itemTroca && pratoNovo);
+    const nomeAtual = (pedidoEmEdicao.nomeComanda || "").trim();
+    const nomeNovo = nomeClienteNovo.trim();
+    const trocaNome = nomeNovo.length > 0 && nomeNovo !== nomeAtual;
+    const texto = textoEdicao.trim();
+
+    if (!trocaPrato && !trocaNome && texto.length < 5) {
+      setErroEdicao(
+        "Escolha o novo prato, altere o nome do cliente ou descreva o que deve mudar no pedido."
+      );
       return;
     }
+
+    // A descrição resume a alteração para o gestor e para o aviso que ele recebe.
+    const partes = [];
+    if (trocaPrato) partes.push(`Trocar ${itemTroca.prato} por ${pratoNovo.nome}`);
+    if (trocaNome) partes.push(`Nome do cliente: ${nomeAtual || "—"} → ${nomeNovo}`);
+    if (texto) partes.push(texto);
+    const descricao = partes.join(". ").slice(0, 500);
 
     setEnviando(true);
     setErroEdicao("");
     try {
-      await solicitarEdicaoPedido(pedidoEmEdicao.id, textoEdicao.trim());
+      await solicitarEdicaoPedido(pedidoEmEdicao.id, descricao, {
+        idItem: trocaPrato ? itemTroca.id : null,
+        idPratoNovo: trocaPrato ? pratoNovo.id : null,
+        nomeComandaNova: trocaNome ? nomeNovo : null,
+      });
       setPedidos((lista) =>
         lista.map((p) =>
           p.id === pedidoEmEdicao.id
@@ -348,7 +387,7 @@ export default function GarcomPedidosPage() {
                 solicitacao: {
                   tipo: "edicao",
                   estado: "pendente",
-                  detalhe: textoEdicao.trim(),
+                  detalhe: descricao,
                 },
               }
             : p
@@ -372,7 +411,7 @@ export default function GarcomPedidosPage() {
     if (!pedidoEmExclusao || enviando) return;
     setEnviando(true);
     try {
-      await solicitarEdicaoPedido(
+      await solicitarExclusaoPedido(
         pedidoEmExclusao.id,
         `Solicitação de exclusão do pedido #${pedidoEmExclusao.id} (${pedidoEmExclusao.pratoNome}).`
       );
@@ -400,7 +439,18 @@ export default function GarcomPedidosPage() {
   /* ---- Handler: Registrar entrega ---- */
 
   async function handleRegistrarEntrega(pedido) {
+    if (enviando) return;
     const hora = horaAtualFormatada();
+
+    setEnviando(true);
+    try {
+      await registrarEntregaPedido(pedido.id);
+    } catch (err) {
+      alert(err.message || "Não foi possível registrar a entrega deste pedido.");
+      return;
+    } finally {
+      setEnviando(false);
+    }
 
     if (bannerTopo?.notificacaoId && Number(bannerTopo.pedidoId) === Number(pedido.id)) {
       await marcarNotificacaoLida(bannerTopo.notificacaoId).catch(() => {});
@@ -551,7 +601,11 @@ export default function GarcomPedidosPage() {
                 </div>
               ) : pedidosExibidos.length === 0 ? (
                 <div className="gar-vazio">
-                  <p>Nenhum pedido registrado nesta visualização.</p>
+                  <p>
+                    {erroCarga
+                      ? `Não foi possível carregar os pedidos: ${erroCarga}`
+                      : "Nenhum pedido registrado nesta visualização."}
+                  </p>
                 </div>
               ) : (
                 pedidosExibidos.map((pedido) => {
@@ -1013,11 +1067,80 @@ export default function GarcomPedidosPage() {
               </div>
 
               <div className="gar-sheet__body">
+                {(pedidoEmEdicao.itens || []).length > 0 && (
+                  <div className="gar-campo">
+                    <span>Trocar prato</span>
+                    {pedidoEmEdicao.itens.length > 1 && (
+                      <select
+                        className="gar-select"
+                        aria-label="Item a trocar"
+                        value={itemTrocaId}
+                        disabled={enviando}
+                        onChange={(e) => {
+                          setItemTrocaId(e.target.value);
+                          setPratoNovoId("");
+                        }}
+                      >
+                        {pedidoEmEdicao.itens.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.quantidade}x {item.prato}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <select
+                      className="gar-select"
+                      aria-label="Novo prato"
+                      value={pratoNovoId}
+                      disabled={enviando}
+                      onChange={(e) => {
+                        setPratoNovoId(e.target.value);
+                        if (erroEdicao) setErroEdicao("");
+                      }}
+                    >
+                      <option value="">
+                        Manter{" "}
+                        {pedidoEmEdicao.itens.find((i) => String(i.id) === String(itemTrocaId))
+                          ?.prato || "o prato atual"}
+                      </option>
+                      {pratosCardapio
+                        .filter(
+                          (p) =>
+                            p.disponivel &&
+                            p.nome !==
+                              pedidoEmEdicao.itens.find((i) => String(i.id) === String(itemTrocaId))
+                                ?.prato
+                        )
+                        .map((prato) => (
+                          <option key={prato.id} value={prato.id}>
+                            Trocar por {prato.nome}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
                 <label className="gar-campo">
-                  <span>O que deve ser alterado?</span>
+                  <span>Nome do cliente</span>
+                  <input
+                    type="text"
+                    className="gar-input"
+                    maxLength={100}
+                    placeholder="Nome de quem pediu"
+                    value={nomeClienteNovo}
+                    disabled={enviando}
+                    onChange={(e) => {
+                      setNomeClienteNovo(e.target.value);
+                      if (erroEdicao) setErroEdicao("");
+                    }}
+                  />
+                </label>
+
+                <label className="gar-campo">
+                  <span>Observação para o gestor (opcional)</span>
                   <textarea
                     className="gar-input"
-                    rows={3}
+                    rows={2}
                     placeholder="Ex.: Retirar cebola ou trocar acompanhamento."
                     value={textoEdicao}
                     disabled={enviando}

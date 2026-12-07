@@ -1,14 +1,5 @@
 package br.ufla.inovatech.service.cases;
 
-import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
-import br.ufla.inovatech.testeCaixaPreta.DbUtils;
-import io.restassured.RestAssured;
-import io.restassured.config.HeaderConfig;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,12 +13,21 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Logger;
 
-import static io.restassured.RestAssured.given;
+import org.junit.jupiter.api.AfterEach;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
+import br.ufla.inovatech.testeCaixaPreta.DbUtils;
+import io.restassured.RestAssured;
+import static io.restassured.RestAssured.given;
+import io.restassured.config.HeaderConfig;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 
 public class PedidoAPICasoTeste extends BaseTeste {
 
@@ -93,6 +93,8 @@ public class PedidoAPICasoTeste extends BaseTeste {
                 + " OR id_pedido IN (SELECT id_pedido FROM public.pedido WHERE id_garcom IN " + filtro + ")",
                 cpf, login, email, cpf, login, email);
         DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + filtro, cpf, login, email);
+        DbUtils.executar("UPDATE public.pedido SET id_gestor_responsavel = NULL WHERE id_gestor_responsavel IN " + filtro,
+            cpf, login, email);
         DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + filtro, cpf, login, email);
         DbUtils.executar("DELETE FROM public.usuario WHERE cpf = ? OR login_usuario = ? OR email = ?", cpf, login, email);
     }
@@ -283,12 +285,12 @@ public class PedidoAPICasoTeste extends BaseTeste {
         LOGGER.info("Consulta o kanban com um chef de cozinha e valida as colunas por status");
         response = como(token(2)).when().get(caminho + "/kanban").then().extract().response();
         assertEquals(200,response.statusCode(),"Chef de cozinha não conseguiu visualizar o kanban");
-        assertEquals(List.of("AGUARDANDO_CONFIRMACAO","EM_PREPARO","PRONTO","ENTREGUE"),response.jsonPath().getList("status"),
+        assertEquals(List.of("AGUARDANDO_CONFIRMACAO","EM_PREPARO","PRONTO","ENTREGUE","ENCERRADO"),response.jsonPath().getList("status"),
                 "Colunas do kanban divergentes");
 
-        LOGGER.info("Valida que pedidos encerrados não aparecem no kanban");
-        assertFalse(response.jsonPath().getList("pedidos.id.flatten()",Integer.class).contains(encerrado),
-                "Pedido encerrado apareceu no kanban");
+        LOGGER.info("Valida que pedidos encerrados aparecem na coluna encerrada");
+        assertTrue(response.jsonPath().getList("find { it.status == 'ENCERRADO' }.pedidos.id",Integer.class).contains(encerrado),
+            "Pedido encerrado não apareceu na coluna encerrada");
         assertTrue(response.jsonPath().getList("find { it.status == 'AGUARDANDO_CONFIRMACAO' }.pedidos.id",Integer.class)
                 .contains(aguardando),"Pedido aguardando confirmação não está na sua coluna");
 
@@ -608,11 +610,12 @@ public class PedidoAPICasoTeste extends BaseTeste {
         assertNotNull(valorDoPedido("encerrado_em",pedido),"Data de encerramento do pedido não foi registrada");
         assertEquals(1,contarHistorico(pedido,null,"ENCERRADO"),"Encerramento do pedido não foi registrado no histórico");
 
-        LOGGER.info("Valida que o pedido encerrado sai da lista de entregues e do kanban");
+        LOGGER.info("Valida que o pedido encerrado sai dos entregues e aparece na coluna encerrada");
         response = como(token(5)).when().get(caminho + "/entregues").then().extract().response();
         assertFalse(response.jsonPath().getList("id",Integer.class).contains(pedido),"Pedido pago continua aguardando pagamento");
         response = como(token(5)).when().get(caminho + "/kanban").then().extract().response();
-        assertFalse(response.jsonPath().getList("pedidos.flatten().id",Integer.class).contains(pedido),"Pedido encerrado continua no kanban");
+        assertTrue(response.jsonPath().getList("find { it.status == 'ENCERRADO' }.pedidos.id",Integer.class).contains(pedido),
+            "Pedido encerrado não aparece na coluna encerrada");
 
         LOGGER.info("Tenta registrar o pagamento do mesmo pedido de novo e aguarda o erro");
         response = registrarPagamento(token(5),pedido);

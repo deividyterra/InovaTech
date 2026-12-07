@@ -22,6 +22,18 @@ public class SolicitacaoEdicao {
     @JoinColumn(name = "id_gestor")
     private Usuario gestor;
     private String descricao;
+
+    @ManyToOne
+    @JoinColumn(name = "id_item")
+    private ItemPedido item;
+
+    @ManyToOne
+    @JoinColumn(name = "id_prato_novo")
+    private Prato pratoNovo;
+
+    @Column(name = "nome_comanda_nova")
+    private String nomeComandaNova;
+
     private String tipo = "EDICAO";
     private String status;
     @Column(name = "criada_em")
@@ -72,6 +84,36 @@ public class SolicitacaoEdicao {
     //altera a alteração pedida pelo garçom.
     public void setDescricao(String descricao) {
         this.descricao = descricao;
+    }
+
+    //retorna o item do pedido cujo prato o garçom quer trocar.
+    public ItemPedido getItem() {
+        return item;
+    }
+
+    //altera o item do pedido cujo prato o garçom quer trocar.
+    public void setItem(ItemPedido item) {
+        this.item = item;
+    }
+
+    //retorna o prato que deve substituir o prato do item.
+    public Prato getPratoNovo() {
+        return pratoNovo;
+    }
+
+    //altera o prato que deve substituir o prato do item.
+    public void setPratoNovo(Prato pratoNovo) {
+        this.pratoNovo = pratoNovo;
+    }
+
+    //retorna o novo nome do cliente pedido pelo garçom.
+    public String getNomeComandaNova() {
+        return nomeComandaNova;
+    }
+
+    //altera o novo nome do cliente pedido pelo garçom.
+    public void setNomeComandaNova(String nomeComandaNova) {
+        this.nomeComandaNova = nomeComandaNova;
     }
 
     //retorna o tipo da solicitação: EDICAO ou EXCLUSAO do pedido.

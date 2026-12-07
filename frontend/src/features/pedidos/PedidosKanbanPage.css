@@ -899,3 +899,134 @@
     transform: translateY(0);
   }
 }
+/* ========================
+   ITENS DO PEDIDO, EDIÇÃO E AÇÕES INTEGRADAS À API
+======================== */
+
+.kb-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.kb-detalhes-info {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.kb-detalhes-info strong {
+  color: var(--color-text);
+}
+
+.kb-itens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kb-itens__linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: var(--color-background);
+  font-size: var(--font-size-sm);
+}
+
+.kb-itens__nome {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text);
+}
+
+.kb-itens__nome small,
+.kb-itens__meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.kb-itens--edicao .kb-itens__linha {
+  background-color: var(--color-surface);
+  flex-wrap: wrap;
+}
+
+.kb-itens__qtd {
+  width: 72px;
+}
+
+.kb-itens__obs {
+  flex: 1;
+  min-width: 140px;
+}
+
+.kb-alterar-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kb-alterar-box__acoes {
+  justify-content: flex-end;
+}
+
+/* Pagamento direto pelo cartão (perfil Caixa, coluna Entregue) */
+.kb-pedido-card__pagar {
+  width: 100%;
+  margin-top: 8px;
+  height: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.kb-pedido-card__pagar strong {
+  font-size: var(--font-size-sm);
+}
+
+/* Alteração estruturada pedida pelo garçom (troca de prato / nome do cliente) */
+.kb-alteracao-pedida {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kb-alteracao-pedida li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kb-alteracao-pedida span {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.kb-alteracao-pedida strong {
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+/* Troca do prato direto na linha do item, no editor do gestor */
+.kb-itens--edicao .kb-itens__nome {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+
+.kb-itens__prato {
+  width: 100%;
+}

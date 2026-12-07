@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  alocarChefItemPedido,
   assinarEventosTempoReal,
   atualizarStatusItemPedido,
+  consultarChefs,
   consultarKanbanPedidos,
-  marcarNotificacaoLida,
+  consultarPedidosEntregues,
+  editarPedido,
+  excluirPedido,
+  aceitarSolicitacaoPedido,
+  recusarSolicitacaoPedido,
+  registrarPagamentoPedido,
 } from "../../services/pedidos.api";
 import { encerrarSessaoLocal, obterSessaoAtual } from "../../services/sessao";
 import { listarPratosCardapio } from "../../services/pratos.api";
@@ -14,7 +21,17 @@ import "./PedidosKanbanPage.css";
    CONSTANTES
 ======================== */
 
-const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS"];
+const PERFIS_PERMITIDOS = ["ADMINISTRADOR", "GESTOR_PEDIDOS", "CAIXA"];
+
+const LABEL_STATUS_ITEM = {
+  NA_FILA: "Na fila",
+  EM_PREPARO: "Em preparo",
+  PRONTO: "Pronto",
+};
+
+function formatarMoeda(valor) {
+  return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
 
 const MENU_BASE = [
   { label: "Pedidos", icon: "pedidos", rota: "/pedidos", ativo: true },
@@ -85,9 +102,17 @@ export default function PedidosKanbanPage() {
     [sessao]
   );
   const temAcesso = Boolean(sessao) && PERFIS_PERMITIDOS.includes(usuario.perfil);
+  // No back-end, editar, excluir, alocar chef e responder solicitações são exclusivos do Gestor de pedidos,
+  // e o pagamento é exclusivo do Caixa. O Administrador acompanha o quadro em modo leitura.
+  const ehGestor = usuario.perfil === "GESTOR_PEDIDOS";
+  const ehCaixa = usuario.perfil === "CAIXA";
+  // Alocar chef e marcar o pedido como pronto também são permitidos ao Administrador.
+  const podeConduzirPreparo = ehGestor || usuario.perfil === "ADMINISTRADOR";
 
   const [pedidos, setPedidos] = useState([]);
   const [pratosDisponiveis, setPratosDisponiveis] = useState([]);
+  const [chefs, setChefs] = useState([]);
+  const [entreguesPorPedido, setEntreguesPorPedido] = useState({});
   const [carregando, setCarregando] = useState(true);
   const [processando, setProcessando] = useState(false);
 
@@ -97,9 +122,12 @@ export default function PedidosKanbanPage() {
 
   // Tela de detalhes do pedido (null = quadro Kanban)
   const [pedidoSelecionadoId, setPedidoSelecionadoId] = useState(null);
-  const [cozinheiroForm, setCozinheiroForm] = useState("");
-  const [novoPratoForm, setNovoPratoForm] = useState("");
+  const [chefSelecionadoId, setChefSelecionadoId] = useState("");
   const [modoAlterarPrato, setModoAlterarPrato] = useState(false);
+  // Itens em edição pelo gestor; novos itens não têm `id` e recebem uma `chave` local.
+  const [itensEdicao, setItensEdicao] = useState([]);
+  const [novoItemPratoId, setNovoItemPratoId] = useState("");
+  const [nomeClienteEdicao, setNomeClienteEdicao] = useState("");
 
   // Modal de confirmação de exclusão
   const [modalExcluirAberto, setModalExcluirAberto] = useState(false);
@@ -110,17 +138,21 @@ export default function PedidosKanbanPage() {
   const carregarDados = useCallback(async (silencioso = false) => {
     if (!silencioso) setCarregando(true);
     try {
-      const [listaKanban, listaPratos] = await Promise.all([
-        consultarKanbanPedidos(),
-        listarPratosCardapio().catch(() => []),
+      const [listaKanban, listaPratos, listaChefs, listaEntregues] = await Promise.all([
+        consultarKanbanPedidos({ incluirSolicitacoes: ehGestor }),
+        ehGestor ? listarPratosCardapio().catch(() => []) : Promise.resolve([]),
+        podeConduzirPreparo ? consultarChefs().catch(() => []) : Promise.resolve(null),
+        ehCaixa ? consultarPedidosEntregues().catch(() => []) : Promise.resolve(null),
       ]);
       setPedidos(listaKanban);
-      const opcoesPratos = listaPratos.map(
-        (p) => `${p.nome} · ${p.disponivel ? "disponível" : "indisponível"}`
+      setPratosDisponiveis(
+        listaPratos.map((p) => ({ id: p.id, nome: p.nome, disponivel: p.disponivel }))
       );
-      setPratosDisponiveis(opcoesPratos);
-      if (opcoesPratos.length > 0) {
-        setNovoPratoForm((atual) => atual || opcoesPratos[0]);
+      if (listaChefs) setChefs(listaChefs);
+      if (listaEntregues) {
+        setEntreguesPorPedido(
+          Object.fromEntries(listaEntregues.map((e) => [String(e.id), e]))
+        );
       }
     } catch (err) {
       if (!silencioso) {
@@ -132,7 +164,7 @@ export default function PedidosKanbanPage() {
     } finally {
       if (!silencioso) setCarregando(false);
     }
-  }, []);
+  }, [ehGestor, ehCaixa, podeConduzirPreparo]);
 
   useEffect(() => {
     if (!temAcesso) return;
@@ -158,6 +190,8 @@ export default function PedidosKanbanPage() {
 
   const menuVisivel = useMemo(() => {
     if (usuario.perfil === "ADMINISTRADOR") return MENU_BASE;
+    // O Caixa só tem acesso à rota de pedidos.
+    if (usuario.perfil === "CAIXA") return MENU_BASE.filter((item) => item.rota === "/pedidos");
     return MENU_BASE.filter((item) => !item.apenasAdmin);
   }, [usuario.perfil]);
 
@@ -207,12 +241,19 @@ export default function PedidosKanbanPage() {
     navigate("/login");
   }
 
+  function idChefDoPedido(pedido) {
+    const nomeChef = (pedido.itens || []).map((i) => i.chef).find(Boolean);
+    const chef = chefs.find((c) => c.nome === nomeChef);
+    return chef ? String(chef.id) : "";
+  }
+
+  function avisarErro(titulo, err, padrao) {
+    setToastAviso({ titulo, mensagem: err?.message || padrao });
+  }
+
   function abrirDetalhesPedido(pedido) {
     setPedidoSelecionadoId(pedido.id);
-    setCozinheiroForm(pedido.cozinheiro || "");
-    setNovoPratoForm(
-      pedido.solicitacao?.novoPratoSugerido || pratosDisponiveis[0] || ""
-    );
+    setChefSelecionadoId(idChefDoPedido(pedido));
     setModoAlterarPrato(false);
     setModalExcluirAberto(false);
   }
@@ -223,21 +264,29 @@ export default function PedidosKanbanPage() {
     setModalExcluirAberto(false);
   }
 
-  function handleConfirmarEnviarCozinha() {
-    if (!pedidoAtual) return;
-    setPedidos((lista) =>
-      lista.map((p) =>
-        p.id === pedidoAtual.id
-          ? {
-              ...p,
-              status: "EM_PREPARO",
-              cozinheiro: cozinheiroForm || p.cozinheiro,
-              statusTempo: "1 min de preparo",
-            }
-          : p
-      )
-    );
-    fecharDetalhesPedido();
+  /* ---- Alocação de chef (Gestor de pedidos) ---- */
+
+  async function handleAlocarChef() {
+    if (!pedidoAtual || !chefSelecionadoId || processando) return;
+    const itensPendentes = (pedidoAtual.itens || []).filter((i) => i.status !== "PRONTO");
+    if (itensPendentes.length === 0) return;
+
+    setProcessando(true);
+    try {
+      for (const item of itensPendentes) {
+        await alocarChefItemPedido(item.id, chefSelecionadoId);
+      }
+      const chef = chefs.find((c) => String(c.id) === String(chefSelecionadoId));
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id}`,
+        mensagem: `Itens alocados a ${chef?.nome || "chef de cozinha"}.`,
+      });
+    } catch (err) {
+      avisarErro("Falha ao alocar chef", err, "Não foi possível alocar o chef de cozinha.");
+    } finally {
+      setProcessando(false);
+    }
   }
 
   async function handleMarcarPedidoPronto() {
@@ -266,71 +315,199 @@ export default function PedidosKanbanPage() {
     }
   }
 
-  function handleAvancarStatusLocal(novoStatus, novoTempo) {
+  /* ---- Edição dos itens (Gestor de pedidos) ---- */
+
+  function abrirEditorItens() {
     if (!pedidoAtual) return;
-    setPedidos((lista) =>
-      lista.map((p) =>
-        p.id === pedidoAtual.id
-          ? { ...p, status: novoStatus, statusTempo: novoTempo }
-          : p
-      )
+    setItensEdicao(
+      (pedidoAtual.itens || []).map((i) => {
+        // O kanban traz o nome do prato; o id vem do cardápio (nomes de prato são únicos).
+        const idPrato = pratosDisponiveis.find((p) => p.nome === i.prato)?.id ?? null;
+        return {
+          chave: `item-${i.id}`,
+          id: i.id,
+          prato: i.prato,
+          pratoOriginal: i.prato,
+          idPrato,
+          idPratoOriginal: idPrato,
+          quantidade: i.quantidade,
+          observacao: i.observacao || "",
+          status: i.status,
+        };
+      })
     );
-    fecharDetalhesPedido();
+    const primeiroDisponivel = pratosDisponiveis.find((p) => p.disponivel);
+    setNovoItemPratoId(primeiroDisponivel ? String(primeiroDisponivel.id) : "");
+    setNomeClienteEdicao(pedidoAtual.nomeComanda || "");
+    setModoAlterarPrato(true);
   }
 
-  async function handleAplicarAlteracao() {
-    if (!pedidoAtual) return;
-    const nomePratoLimpo = novoPratoForm.split("·")[0].trim();
+  function alternarEditorItens() {
+    if (modoAlterarPrato) {
+      setModoAlterarPrato(false);
+    } else {
+      abrirEditorItens();
+    }
+  }
 
-    if (pedidoAtual.solicitacao?.notificacaoId) {
-      await marcarNotificacaoLida(pedidoAtual.solicitacao.notificacaoId).catch(() => {});
+  function atualizarItemEdicao(chave, campos) {
+    setItensEdicao((lista) => lista.map((i) => (i.chave === chave ? { ...i, ...campos } : i)));
+  }
+
+  function removerItemEdicao(chave) {
+    setItensEdicao((lista) => lista.filter((i) => i.chave !== chave));
+  }
+
+  function adicionarItemEdicao() {
+    const prato = pratosDisponiveis.find((p) => String(p.id) === String(novoItemPratoId));
+    if (!prato) return;
+    setItensEdicao((lista) => [
+      ...lista,
+      {
+        chave: `novo-${Date.now()}`,
+        id: null,
+        idPrato: prato.id,
+        idPratoOriginal: null,
+        prato: prato.nome,
+        quantidade: 1,
+        observacao: "",
+        status: "NOVO",
+      },
+    ]);
+  }
+
+  function trocarPratoItem(chave, idPratoStr) {
+    const prato = pratosDisponiveis.find((p) => String(p.id) === String(idPratoStr));
+    if (!prato) return;
+    atualizarItemEdicao(chave, { idPrato: prato.id, prato: prato.nome });
+  }
+
+  // Item já existente cujo prato foi trocado no editor.
+  function foiTrocado(item) {
+    return Boolean(item.id) && item.idPrato != null && item.idPrato !== item.idPratoOriginal;
+  }
+
+  async function handleSalvarEdicao() {
+    if (!pedidoAtual || processando) return;
+    if (itensEdicao.length === 0) {
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id}`,
+        mensagem: "O pedido precisa de ao menos um item. Para cancelá-lo, use Excluir pedido.",
+      });
+      return;
     }
 
-    setPedidos((lista) =>
-      lista.map((p) =>
-        p.id === pedidoAtual.id
-          ? {
-              ...p,
-              prato: nomePratoLimpo || p.prato,
-              solicitacao: null,
-            }
-          : p
-      )
-    );
-    setModoAlterarPrato(false);
-    setToastAviso({
-      titulo: `Pedido #${pedidoAtual.id} atualizado`,
-      mensagem: `Alteração registrada e ${pedidoAtual.garcom.split(" ")[0]} notificado.`,
-    });
+    setProcessando(true);
+    try {
+      // O item com o prato trocado sai do pedido e entra um novo com o prato escolhido,
+      // mantendo a quantidade e a observação (o back-end ajusta o estoque pela diferença).
+      const itens = itensEdicao.map((i) => (foiTrocado(i) ? { ...i, id: null } : i));
+      await editarPedido(pedidoAtual.idNumerico, itens, { nomeComanda: nomeClienteEdicao });
+      setModoAlterarPrato(false);
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id} atualizado`,
+        mensagem: `Alteração registrada e ${pedidoAtual.garcom.split(" ")[0]} notificado.`,
+      });
+    } catch (err) {
+      avisarErro(`Pedido #${pedidoAtual.id}`, err, "Não foi possível salvar a alteração.");
+    } finally {
+      setProcessando(false);
+    }
+  }
+
+  /* ---- Solicitações do garçom ---- */
+
+  // Aplica a troca de prato e/ou de nome pedida pelo garçom e aceita a solicitação.
+  async function handleAceitarSolicitacao() {
+    const solicitacao = pedidoAtual?.solicitacao;
+    if (!solicitacao?.id || processando) return;
+
+    setProcessando(true);
+    try {
+      await aceitarSolicitacaoPedido(solicitacao.id);
+      setModoAlterarPrato(false);
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id} atualizado`,
+        mensagem: `Alteração aplicada e ${pedidoAtual.garcom.split(" ")[0]} notificado.`,
+      });
+    } catch (err) {
+      avisarErro(`Pedido #${pedidoAtual.id}`, err, "Não foi possível aplicar a alteração.");
+    } finally {
+      setProcessando(false);
+    }
   }
 
   async function handleRecusarSolicitacao() {
-    if (!pedidoAtual) return;
-    if (pedidoAtual.solicitacao?.notificacaoId) {
-      await marcarNotificacaoLida(pedidoAtual.solicitacao.notificacaoId).catch(() => {});
+    const solicitacao = pedidoAtual?.solicitacao;
+    if (!solicitacao || processando) return;
+    if (!solicitacao.id) {
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id}`,
+        mensagem: "Somente o Gestor de pedidos pode responder solicitações.",
+      });
+      return;
     }
-    setPedidos((lista) =>
-      lista.map((p) =>
-        p.id === pedidoAtual.id ? { ...p, solicitacao: null } : p
-      )
-    );
+
+    setProcessando(true);
+    try {
+      await recusarSolicitacaoPedido(solicitacao.id);
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pedidoAtual.id}`,
+        mensagem: `Solicitação de ${solicitacao.tipo === "EXCLUSAO" ? "exclusão" : "edição"} recusada.`,
+      });
+    } catch (err) {
+      avisarErro("Falha ao recusar solicitação", err, "Não foi possível recusar a solicitação.");
+    } finally {
+      setProcessando(false);
+    }
   }
 
   async function confirmarExclusaoPedido() {
-    if (!pedidoAtual || pedidoAtual.status === "ENCERRADO") return;
+    if (!pedidoAtual || pedidoAtual.status === "ENCERRADO" || processando) return;
 
     const excluido = pedidoAtual;
-    if (excluido.solicitacao?.notificacaoId) {
-      await marcarNotificacaoLida(excluido.solicitacao.notificacaoId).catch(() => {});
+    setProcessando(true);
+    try {
+      await excluirPedido(excluido.idNumerico);
+      setModalExcluirAberto(false);
+      setPedidoSelecionadoId(null);
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${excluido.id} excluído`,
+        mensagem: `${excluido.mesa} · O pedido foi removido da operação.`,
+      });
+    } catch (err) {
+      setModalExcluirAberto(false);
+      avisarErro(`Pedido #${excluido.id}`, err, "Não foi possível excluir o pedido.");
+    } finally {
+      setProcessando(false);
     }
+  }
 
-    setPedidos((lista) => lista.filter((p) => p.id !== excluido.id));
-    setModalExcluirAberto(false);
-    setPedidoSelecionadoId(null);
-    setToastAviso({
-      titulo: `Pedido #${excluido.id} excluído`,
-      mensagem: `${excluido.mesa} · O pedido foi removido da operação.`,
-    });
+  /* ---- Pagamento (Caixa) ---- */
+
+  // Chamado pelo botão da tela de detalhes ou direto pelo cartão da coluna "Entregue".
+  async function handleRegistrarPagamento(pedido = pedidoAtual) {
+    if (!pedido || processando) return;
+
+    const pago = pedido;
+    setProcessando(true);
+    try {
+      const pagamento = await registrarPagamentoPedido(pago.idNumerico);
+      fecharDetalhesPedido();
+      await carregarDados(true);
+      setToastAviso({
+        titulo: `Pedido #${pago.id} encerrado`,
+        mensagem: `Pagamento de ${formatarMoeda(pagamento?.valor)} registrado · ${pago.mesa}.`,
+      });
+    } catch (err) {
+      avisarErro(`Pedido #${pago.id}`, err, "Não foi possível registrar o pagamento.");
+    } finally {
+      setProcessando(false);
+    }
   }
 
   if (!temAcesso) {
@@ -339,8 +516,8 @@ export default function PedidosKanbanPage() {
         <div className="kb-bloqueado__card">
           <h3>Acesso restrito</h3>
           <p>
-            Apenas perfis de <strong>Administrador</strong> ou{" "}
-            <strong>Gestor de pedidos</strong> podem acessar o painel de pedidos.
+            Apenas perfis de <strong>Administrador</strong>, <strong>Gestor de pedidos</strong>{" "}
+            ou <strong>Caixa</strong> podem acessar o painel de pedidos.
           </p>
           <button
             type="button"
@@ -385,9 +562,10 @@ export default function PedidosKanbanPage() {
               <button
                 type="button"
                 className="kb-btn kb-btn--vermelho-solido"
+                disabled={processando}
                 onClick={confirmarExclusaoPedido}
               >
-                Excluir pedido
+                {processando ? "Excluindo..." : "Excluir pedido"}
               </button>
             </div>
           </div>
@@ -530,15 +708,43 @@ export default function PedidosKanbanPage() {
                   </div>
 
                   <div className="kb-campo">
+                    <span>GESTOR RESPONSÁVEL</span>
+                    <strong>{pedidoAtual.gestorResponsavel}</strong>
+                  </div>
+
+                  <div className="kb-campo">
                     <span>COZINHEIRO RESPONSÁVEL</span>
-                    <input
-                      type="text"
-                      className="kb-input"
-                      placeholder="Aguardando alocação na cozinha"
-                      value={cozinheiroForm}
-                      disabled={pedidoAtual.status === "ENCERRADO"}
-                      onChange={(e) => setCozinheiroForm(e.target.value)}
-                    />
+                    {podeConduzirPreparo && pedidoAtual.status === "EM_PREPARO" ? (
+                      <div className="kb-alterar-box__linha">
+                        <select
+                          className="kb-input"
+                          value={chefSelecionadoId}
+                          disabled={processando || chefs.length === 0}
+                          onChange={(e) => setChefSelecionadoId(e.target.value)}
+                        >
+                          <option value="">
+                            {chefs.length === 0
+                              ? "Nenhum chef de cozinha cadastrado"
+                              : "Selecione o chef"}
+                          </option>
+                          {chefs.map((chef) => (
+                            <option key={chef.id} value={chef.id}>
+                              {chef.nome}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--neutro"
+                          disabled={processando || !chefSelecionadoId}
+                          onClick={handleAlocarChef}
+                        >
+                          Alocar
+                        </button>
+                      </div>
+                    ) : (
+                      <strong>{pedidoAtual.cozinheiro || "Aguardando alocação na cozinha"}</strong>
+                    )}
                   </div>
                 </div>
 
@@ -550,47 +756,182 @@ export default function PedidosKanbanPage() {
                   </p>
                 )}
 
-                {modoAlterarPrato && pedidoAtual.status !== "ENCERRADO" && (
+                {!modoAlterarPrato && (pedidoAtual.itens || []).length > 0 && (
+                  <ul className="kb-itens">
+                    {pedidoAtual.itens.map((item) => (
+                      <li key={item.id} className="kb-itens__linha">
+                        <span className="kb-itens__nome">
+                          {item.quantidade}x {item.prato}
+                          {item.observacao && <small> · {item.observacao}</small>}
+                        </span>
+                        <span className="kb-itens__meta">
+                          {LABEL_STATUS_ITEM[item.status] || item.status}
+                          {item.chef ? ` · ${item.chef}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {ehCaixa && pedidoAtual.status === "ENTREGUE" && (
+                  <p className="kb-detalhes-info">
+                    Total do pedido:{" "}
+                    <strong>
+                      {entreguesPorPedido[pedidoAtual.id]
+                        ? formatarMoeda(entreguesPorPedido[pedidoAtual.id].valorTotal)
+                        : "—"}
+                    </strong>
+                  </p>
+                )}
+
+                {ehGestor && modoAlterarPrato && pedidoAtual.status !== "ENCERRADO" && (
                   <div className="kb-alterar-box">
                     <label className="kb-campo">
-                      <span>Substituir prato do pedido</span>
+                      <span>Nome do cliente</span>
+                      <input
+                        type="text"
+                        className="kb-input"
+                        maxLength={100}
+                        placeholder="Nome de quem pediu"
+                        value={nomeClienteEdicao}
+                        onChange={(e) => setNomeClienteEdicao(e.target.value)}
+                      />
+                    </label>
+
+                    <div className="kb-campo">
+                      <span>Itens do pedido</span>
+                      <ul className="kb-itens kb-itens--edicao">
+                        {itensEdicao.map((item, indice) => {
+                          const trocado = foiTrocado(item);
+                          // Itens que já começaram a ser preparados só podem ser removidos ou trocados de prato.
+                          const bloqueado = item.id && item.status !== "NA_FILA" && !trocado;
+                          return (
+                            <li key={item.chave} className="kb-itens__linha">
+                              <div className="kb-itens__nome">
+                                <select
+                                  className="kb-input kb-itens__prato"
+                                  aria-label={`Prato do item ${indice + 1}`}
+                                  value={item.idPrato ?? ""}
+                                  onChange={(e) => trocarPratoItem(item.chave, e.target.value)}
+                                >
+                                  {item.idPrato == null && <option value="">{item.prato}</option>}
+                                  {pratosDisponiveis.map((prato) => (
+                                    <option
+                                      key={prato.id}
+                                      value={prato.id}
+                                      disabled={!prato.disponivel && prato.id !== item.idPratoOriginal}
+                                    >
+                                      {prato.nome}
+                                      {prato.disponivel ? "" : " · indisponível"}
+                                    </option>
+                                  ))}
+                                </select>
+                                {item.status === "NOVO" ? (
+                                  <small>novo item</small>
+                                ) : trocado ? (
+                                  <small>troca de {item.pratoOriginal}</small>
+                                ) : (
+                                  bloqueado && <small>{LABEL_STATUS_ITEM[item.status] || item.status}</small>
+                                )}
+                              </div>
+                              <input
+                                type="number"
+                                min="1"
+                                className="kb-input kb-itens__qtd"
+                                aria-label={`Quantidade de ${item.prato}`}
+                                value={item.quantidade}
+                                disabled={bloqueado}
+                                onChange={(e) =>
+                                  atualizarItemEdicao(item.chave, {
+                                    quantidade: Math.max(1, Number(e.target.value) || 1),
+                                  })
+                                }
+                              />
+                              <input
+                                type="text"
+                                maxLength={255}
+                                className="kb-input kb-itens__obs"
+                                placeholder="Observação"
+                                aria-label={`Observação de ${item.prato}`}
+                                value={item.observacao}
+                                disabled={bloqueado}
+                                onChange={(e) =>
+                                  atualizarItemEdicao(item.chave, { observacao: e.target.value })
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="kb-btn kb-btn--vermelho"
+                                onClick={() => removerItemEdicao(item.chave)}
+                              >
+                                Remover
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+
+                    <label className="kb-campo">
+                      <span>Incluir prato</span>
                       <div className="kb-alterar-box__linha">
                         <select
                           className="kb-input"
-                          value={novoPratoForm}
-                          onChange={(e) => setNovoPratoForm(e.target.value)}
+                          value={novoItemPratoId}
+                          onChange={(e) => setNovoItemPratoId(e.target.value)}
                         >
+                          {pratosDisponiveis.length === 0 && (
+                            <option value="">Nenhum prato no cardápio</option>
+                          )}
                           {pratosDisponiveis.map((prato) => (
-                            <option key={prato} value={prato}>
-                              {prato}
+                            <option key={prato.id} value={prato.id} disabled={!prato.disponivel}>
+                              {prato.nome}
+                              {prato.disponivel ? "" : " · indisponível"}
                             </option>
                           ))}
                         </select>
                         <button
                           type="button"
-                          className="kb-btn kb-btn--verde"
-                          onClick={handleAplicarAlteracao}
+                          className="kb-btn kb-btn--neutro"
+                          disabled={!novoItemPratoId}
+                          onClick={adicionarItemEdicao}
                         >
-                          Salvar prato
+                          Adicionar
                         </button>
                       </div>
                     </label>
+
+                    <div className="kb-alterar-box__linha kb-alterar-box__acoes">
+                      <button
+                        type="button"
+                        className="kb-btn kb-btn--neutro"
+                        disabled={processando}
+                        onClick={() => setModoAlterarPrato(false)}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        className="kb-btn kb-btn--verde"
+                        disabled={processando}
+                        onClick={handleSalvarEdicao}
+                      >
+                        {processando ? "Salvando..." : "Salvar alterações"}
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 {pedidoAtual.status !== "ENCERRADO" && (
                   <div className="kb-detalhes-acoes">
                     {pedidoAtual.status === "A_CONFIRMAR" && (
-                      <button
-                        type="button"
-                        className="kb-btn kb-btn--verde"
-                        onClick={handleConfirmarEnviarCozinha}
-                      >
-                        Confirmar e enviar à cozinha
-                      </button>
+                      <span className="kb-detalhes-info">
+                        Segue para a cozinha automaticamente ao fim do tempo de confirmação ·{" "}
+                        {pedidoAtual.statusTempo}
+                      </span>
                     )}
 
-                    {pedidoAtual.status === "EM_PREPARO" && (
+                    {podeConduzirPreparo && pedidoAtual.status === "EM_PREPARO" && (
                       <button
                         type="button"
                         className="kb-btn kb-btn--verde"
@@ -602,44 +943,46 @@ export default function PedidosKanbanPage() {
                     )}
 
                     {pedidoAtual.status === "PRONTO" && (
-                      <button
-                        type="button"
-                        className="kb-btn kb-btn--verde"
-                        onClick={() =>
-                          handleAvancarStatusLocal("ENTREGUE", "Aguardando pagamento")
-                        }
-                      >
-                        Confirmar entrega na mesa
-                      </button>
+                      <span className="kb-detalhes-info">
+                        Aguardando {pedidoAtual.garcom.split(" ")[0]} registrar a entrega na mesa.
+                      </span>
                     )}
 
-                    {pedidoAtual.status === "ENTREGUE" && (
-                      <button
-                        type="button"
-                        className="kb-btn kb-btn--verde"
-                        onClick={() =>
-                          handleAvancarStatusLocal("ENCERRADO", "Pagamento confirmado")
-                        }
-                      >
-                        Encerrar pedido
-                      </button>
+                    {pedidoAtual.status === "ENTREGUE" &&
+                      (ehCaixa ? (
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--verde"
+                          disabled={processando}
+                          onClick={() => handleRegistrarPagamento()}
+                        >
+                          {processando ? "Registrando..." : "Registrar pagamento"}
+                        </button>
+                      ) : (
+                        <span className="kb-detalhes-info">Aguardando pagamento no caixa.</span>
+                      ))}
+
+                    {ehGestor && (
+                      <>
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--neutro"
+                          disabled={processando}
+                          onClick={alternarEditorItens}
+                        >
+                          {modoAlterarPrato ? "Fechar edição" : "Alterar pedido"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--vermelho"
+                          disabled={processando}
+                          onClick={() => setModalExcluirAberto(true)}
+                        >
+                          Excluir pedido
+                        </button>
+                      </>
                     )}
-
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--neutro"
-                      onClick={() => setModoAlterarPrato((v) => !v)}
-                    >
-                      Alterar pedido
-                    </button>
-
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--vermelho"
-                      onClick={() => setModalExcluirAberto(true)}
-                    >
-                      Excluir pedido
-                    </button>
                   </div>
                 )}
               </section>
@@ -660,22 +1003,26 @@ export default function PedidosKanbanPage() {
                     </p>
                   )}
 
-                  <div className="kb-edicao-pendente__acoes">
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--vermelho-solido"
-                      onClick={() => setModalExcluirAberto(true)}
-                    >
-                      Aprovar exclusão
-                    </button>
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--neutro"
-                      onClick={handleRecusarSolicitacao}
-                    >
-                      Recusar
-                    </button>
-                  </div>
+                  {ehGestor && (
+                    <div className="kb-edicao-pendente__acoes">
+                      <button
+                        type="button"
+                        className="kb-btn kb-btn--vermelho-solido"
+                        disabled={processando}
+                        onClick={() => setModalExcluirAberto(true)}
+                      >
+                        Aprovar exclusão
+                      </button>
+                      <button
+                        type="button"
+                        className="kb-btn kb-btn--neutro"
+                        disabled={processando}
+                        onClick={handleRecusarSolicitacao}
+                      >
+                        Recusar
+                      </button>
+                    </div>
+                  )}
                 </aside>
               ) : pedidoAtual.solicitacao?.tipo === "EDICAO" ? (
                 <aside className="kb-card kb-edicao-pendente">
@@ -688,39 +1035,69 @@ export default function PedidosKanbanPage() {
                     {pedidoAtual.solicitacao.descricao}
                   </p>
 
-                  {pratosDisponiveis.length > 0 && (
-                    <label className="kb-campo">
-                      <span>Novo prato</span>
-                      <select
-                        className="kb-input"
-                        value={novoPratoForm}
-                        onChange={(e) => setNovoPratoForm(e.target.value)}
-                      >
-                        {pratosDisponiveis.map((prato) => (
-                          <option key={prato} value={prato}>
-                            {prato}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                  {(pedidoAtual.solicitacao.pratoNovo || pedidoAtual.solicitacao.nomeComandaNova) && (
+                    <ul className="kb-alteracao-pedida">
+                      {pedidoAtual.solicitacao.pratoNovo && (
+                        <li>
+                          <span>Prato</span>
+                          <strong>
+                            {pedidoAtual.solicitacao.pratoAtual || "Item removido"} →{" "}
+                            {pedidoAtual.solicitacao.pratoNovo}
+                          </strong>
+                        </li>
+                      )}
+                      {pedidoAtual.solicitacao.nomeComandaNova && (
+                        <li>
+                          <span>Nome do cliente</span>
+                          <strong>
+                            {pedidoAtual.solicitacao.nomeComandaAtual || "—"} →{" "}
+                            {pedidoAtual.solicitacao.nomeComandaNova}
+                          </strong>
+                        </li>
+                      )}
+                    </ul>
                   )}
 
-                  <div className="kb-edicao-pendente__acoes">
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--verde"
-                      onClick={handleAplicarAlteracao}
-                    >
-                      Aplicar e avisar {pedidoAtual.garcom.split(" ")[0]}
-                    </button>
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--neutro"
-                      onClick={handleRecusarSolicitacao}
-                    >
-                      Recusar
-                    </button>
-                  </div>
+                  {ehGestor && (
+                    <>
+                      <p className="kb-edicao-pendente__subaviso">
+                        {pedidoAtual.solicitacao.aplicavel
+                          ? "Ao aprovar, a alteração é aplicada no pedido"
+                          : "Ao salvar a edição dos itens, a solicitação é aceita"}{" "}
+                        e {pedidoAtual.garcom.split(" ")[0]} é avisado.
+                      </p>
+                      <div className="kb-edicao-pendente__acoes">
+                        {pedidoAtual.solicitacao.aplicavel && (
+                          <button
+                            type="button"
+                            className="kb-btn kb-btn--verde"
+                            disabled={processando}
+                            onClick={handleAceitarSolicitacao}
+                          >
+                            {processando ? "Aplicando..." : "Aprovar e aplicar"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`kb-btn ${
+                            pedidoAtual.solicitacao.aplicavel ? "kb-btn--neutro" : "kb-btn--verde"
+                          }`}
+                          disabled={processando}
+                          onClick={abrirEditorItens}
+                        >
+                          {pedidoAtual.solicitacao.aplicavel ? "Editar à mão" : "Editar itens do pedido"}
+                        </button>
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--neutro"
+                          disabled={processando}
+                          onClick={handleRecusarSolicitacao}
+                        >
+                          Recusar
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </aside>
               ) : (
                 <aside className="kb-card kb-edicao-pendente kb-edicao-pendente--vazio">
@@ -963,6 +1340,32 @@ export default function PedidosKanbanPage() {
 
                               {pedido.notaColuna && (
                                 <p className="kb-pedido-card__nota">{pedido.notaColuna}</p>
+                              )}
+
+                              {ehCaixa && pedido.status === "ENTREGUE" && (
+                                <button
+                                  type="button"
+                                  className="kb-btn kb-btn--verde kb-pedido-card__pagar"
+                                  disabled={processando}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRegistrarPagamento(pedido);
+                                  }}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                >
+                                  {processando ? (
+                                    "Registrando..."
+                                  ) : (
+                                    <>
+                                      <span>Registrar pagamento</span>
+                                      <strong>
+                                        {entreguesPorPedido[pedido.id]
+                                          ? formatarMoeda(entreguesPorPedido[pedido.id].valorTotal)
+                                          : "—"}
+                                      </strong>
+                                    </>
+                                  )}
+                                </button>
                               )}
                             </article>
                           ))}

@@ -1,15 +1,5 @@
 package br.ufla.inovatech.service.cases;
 
-import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
-import br.ufla.inovatech.testeCaixaPreta.DbUtils;
-import io.restassured.RestAssured;
-import io.restassured.config.HeaderConfig;
-import io.restassured.path.json.JsonPath;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,12 +15,22 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
-import static io.restassured.RestAssured.given;
+import org.junit.jupiter.api.AfterEach;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import br.ufla.inovatech.testeCaixaPreta.BaseTeste;
+import br.ufla.inovatech.testeCaixaPreta.DbUtils;
+import io.restassured.RestAssured;
+import static io.restassured.RestAssured.given;
+import io.restassured.config.HeaderConfig;
+import io.restassured.path.json.JsonPath;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 
 public class FluxoPedidoAPICasoTeste extends BaseTeste {
 
@@ -159,6 +159,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         DbUtils.executar("DELETE FROM public.pedido WHERE id_garcom IN " + filtro, params);
         DbUtils.executar("UPDATE public.item_pedido SET id_chef = NULL WHERE id_chef IN " + filtro, params);
         DbUtils.executar("UPDATE public.pedido SET id_ultimo_editor = NULL WHERE id_ultimo_editor IN " + filtro, params);
+        DbUtils.executar("UPDATE public.pedido SET id_gestor_responsavel = NULL WHERE id_gestor_responsavel IN " + filtro, params);
         DbUtils.executar("UPDATE public.solicitacao_edicao SET id_gestor = NULL WHERE id_gestor IN " + filtro, params);
     }
 
@@ -253,6 +254,21 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
     //envia a recusa da solicitação.
     private Response recusarSolicitacao(String token, Integer idSolicitacao){
         return como(token).when().put(caminho + "/solicitacao/" + idSolicitacao + "/recusa").then().extract().response();
+    }
+
+    //envia a solicitação de edição com a troca de prato do item e/ou o novo nome do cliente.
+    private Response solicitarAlteracao(String token, Integer idPedido, Integer idItem, Integer idPratoNovo, String nomeComandaNova){
+        Map<String, Object> corpo = new HashMap<>();
+        corpo.put("descricao", "Alteração pedida pelo cliente");
+        corpo.put("idItem", idItem);
+        corpo.put("idPratoNovo", idPratoNovo);
+        corpo.put("nomeComandaNova", nomeComandaNova);
+        return como(token).body(corpo).when().post(caminho + "/" + idPedido + "/solicitacao-edicao").then().extract().response();
+    }
+
+    //envia o aceite da solicitação.
+    private Response aceitarSolicitacao(String token, Integer idSolicitacao){
+        return como(token).when().put(caminho + "/solicitacao/" + idSolicitacao + "/aceite").then().extract().response();
     }
 
     //envia a alocação do item ao chef informado.
@@ -406,6 +422,7 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
     public void cadastrarPedidoDescontaEstoque(){
         Response response;
         Integer pedido;
+        Integer gestorResponsavel;
 
         LOGGER.info("Cria as entidades necessárias para o teste");
         prepararEntidades();
@@ -418,9 +435,15 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         assertEquals(List.of("NA_FILA", "NA_FILA"), response.jsonPath().getList("itens.status"), "Itens do pedido não ficaram na fila");
         assertEquals("Sem cebola", response.jsonPath().getString("itens[0].observacao"), "Observação do item não foi gravada");
         assertEquals("Usuario Fluxo Garcom", response.jsonPath().getString("garcom"), "Pedido não foi vinculado ao garçom");
+        gestorResponsavel = response.jsonPath().getInt("idGestorResponsavel");
+        assertTrue(gestorResponsavel > 0, "Pedido não foi vinculado ao gestor responsável");
+        assertEquals("GESTOR_PEDIDOS", DbUtils.buscarValor("SELECT perfil FROM public.usuario WHERE id_usuario = ?", gestorResponsavel),
+            "Pedido foi vinculado a um usuário que não é gestor");
 
         LOGGER.info("Valida no banco o vínculo com o garçom, o valor de cada item e o registro no histórico");
         assertEquals(id(GARCOM), ((Number) valorDoPedido("id_garcom", pedido)).intValue(), "Pedido não registrou o garçom");
+        assertEquals(gestorResponsavel, ((Number) valorDoPedido("id_gestor_responsavel", pedido)).intValue(),
+            "Pedido não registrou o gestor responsável selecionado");
         assertMesmoValor("80.00", DbUtils.buscarValor("SELECT valor_pedido FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?",
                 pedido, idRisoto), "Valor do item divergente do preço vezes a quantidade");
         assertMesmoValor("25.00", DbUtils.buscarValor("SELECT valor_pedido FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?",
@@ -441,6 +464,8 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         response = cadastrarPedido(token(GARCOM), null, "Joana", List.of(item(idSalada, 1, null)));
         assertEquals(201, response.statusCode(), "Pedido para comanda não foi aceito");
         assertEquals("Joana", response.jsonPath().getString("nomeComanda"), "Comanda do pedido divergente");
+        assertTrue(response.jsonPath().getInt("idGestorResponsavel") > 0,
+            "Pedido subsequente não foi vinculado a um gestor responsável");
         assertMesmoValor("200", estoque(idQueijo), "Queijo não foi descontado no pedido da comanda");
     }
 
@@ -592,6 +617,8 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
 
         LOGGER.info("Valida o registro do gestor responsável e a resposta da solicitação");
         assertEquals(id(GESTOR), ((Number) valorDoPedido("id_ultimo_editor", pedido)).intValue(), "Edição não registrou o gestor");
+        assertEquals(id(GESTOR), ((Number) valorDoPedido("id_gestor_responsavel", pedido)).intValue(),
+            "Edição não atualizou o gestor responsável pelo pedido");
         assertNotNull(valorDoPedido("editado_em", pedido), "Edição não registrou a data");
         assertEquals("ACEITA", DbUtils.buscarValor("SELECT status FROM public.solicitacao_edicao WHERE id_pedido = ?", pedido),
                 "Solicitação de edição não foi aceita");
@@ -879,6 +906,89 @@ public class FluxoPedidoAPICasoTeste extends BaseTeste {
         LOGGER.info("Tenta recusar de novo e recusar uma solicitação inexistente e aguarda o erro");
         assertEquals(409, recusarSolicitacao(token(GESTOR), solicitacao).statusCode(), "Solicitação respondida foi recusada de novo");
         assertEquals(404, recusarSolicitacao(token(GESTOR), Integer.MAX_VALUE).statusCode(), "Solicitação inexistente foi recusada");
+    }
+
+    //testa o garçom pedindo a troca do prato e do nome do cliente e o gestor aceitando: a alteração é aplicada sozinha.
+    @Test
+    public void aceitarSolicitacaoAplicaTrocaDePratoENome(){
+        Response response;
+        Integer pedido;
+        Integer item;
+        Integer outroItem;
+        Integer itemNovo;
+        Integer solicitacao;
+        BigDecimal arrozAntes;
+        BigDecimal queijoAntes;
+
+        LOGGER.info("Cria um pedido com 2 risotos e 1 salada aguardando confirmação e define o estoque");
+        prepararEntidades();
+        definirEstoque(idArroz, "10.000");
+        definirEstoque(idQueijo, "1000.000");
+        pedido = criarPedidoNoBanco(id(GARCOM), 38, "Ana", "AGUARDANDO_CONFIRMACAO", 0);
+        item = criarItemNoBanco(pedido, idRisoto, 2, "80.00", null, "NA_FILA");
+        outroItem = criarItemNoBanco(pedido, idSalada, 1, "25.00", null, "NA_FILA");
+        arrozAntes = estoque(idArroz);
+        queijoAntes = estoque(idQueijo);
+
+        LOGGER.info("Tenta pedir a troca sem o novo prato, de item inexistente e pelo mesmo prato e aguarda o erro");
+        assertEquals(400, solicitarAlteracao(token(GARCOM), pedido, item, null, null).statusCode(), "Troca sem o novo prato foi aceita");
+        assertEquals(404, solicitarAlteracao(token(GARCOM), pedido, Integer.MAX_VALUE, idSalada, null).statusCode(),
+                "Troca de item inexistente foi aceita");
+        assertEquals(400, solicitarAlteracao(token(GARCOM), pedido, item, idRisoto, null).statusCode(), "Troca pelo mesmo prato foi aceita");
+
+        LOGGER.info("Garçom pede para trocar o risoto pela salada e o nome do cliente para Bruno");
+        response = solicitarAlteracao(token(GARCOM), pedido, item, idSalada, "Bruno");
+        assertEquals(201, response.statusCode(), "Não foi possível solicitar a troca");
+        solicitacao = response.jsonPath().getInt("id");
+        assertEquals(nomeRisoto, response.jsonPath().getString("pratoAtual"), "Solicitação não traz o prato atual");
+        assertEquals(nomeSalada, response.jsonPath().getString("pratoNovo"), "Solicitação não traz o novo prato");
+        assertEquals("Ana", response.jsonPath().getString("nomeComandaAtual"), "Solicitação não traz o nome atual");
+        assertEquals("Bruno", response.jsonPath().getString("nomeComandaNova"), "Solicitação não traz o novo nome");
+
+        LOGGER.info("Tenta aceitar com o garçom e aguarda o erro");
+        assertEquals(403, aceitarSolicitacao(token(GARCOM), solicitacao).statusCode(), "Garçom aceitou uma solicitação");
+
+        LOGGER.info("Gestor aceita e a troca é aplicada no pedido e no estoque, e o garçom é avisado");
+        response = aceitarSolicitacao(token(GESTOR), solicitacao);
+        assertEquals(200, response.statusCode(), "Gestor não conseguiu aceitar a solicitação");
+        assertEquals("ACEITA", response.jsonPath().getString("status"), "Solicitação não ficou aceita");
+        assertEquals("Bruno", valorDoPedido("nome_comanda", pedido), "Nome do cliente não foi trocado");
+        assertNull(valorDoItem("id_item", item), "Item com o prato antigo continua no pedido");
+        assertNotNull(valorDoItem("id_item", outroItem), "O outro item do pedido foi removido");
+        assertEquals(0, contar("SELECT COUNT(*) FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?", pedido, idRisoto),
+                "Pedido ainda tem risoto");
+        assertEquals(3, contar("SELECT COALESCE(SUM(quantidade), 0) FROM public.item_pedido WHERE id_pedido = ? AND id_prato = ?",
+                pedido, idSalada), "Novo item não manteve a quantidade do item trocado");
+        assertMesmoValor(arrozAntes.add(new BigDecimal("0.400")).toPlainString(), estoque(idArroz),
+                "Estoque não recebeu de volta o arroz dos risotos");
+        assertMesmoValor(queijoAntes.subtract(new BigDecimal("100")).toPlainString(), estoque(idQueijo),
+                "Estoque não descontou a diferença de queijo");
+        assertNotNull(notificacoes(token(GARCOM)).jsonPath().get("find { it.tipo == 'PEDIDO_EDITADO' && it.idPedido == " + pedido + " }"),
+                "Garçom não foi avisado da edição");
+        assertNull(notificacoes(token(GESTOR)).jsonPath().get("find { it.tipo == 'SOLICITACAO_EDICAO' && it.idPedido == " + pedido + " }"),
+                "Aviso da solicitação aceita continua pendente para o gestor");
+
+        LOGGER.info("Tenta aceitar de novo e aceitar uma solicitação inexistente e aguarda o erro");
+        assertEquals(409, aceitarSolicitacao(token(GESTOR), solicitacao).statusCode(), "Solicitação respondida foi aceita de novo");
+        assertEquals(404, aceitarSolicitacao(token(GESTOR), Integer.MAX_VALUE).statusCode(), "Solicitação inexistente foi aceita");
+
+        LOGGER.info("Solicitação só com texto e de exclusão não são aplicadas pelo aceite");
+        response = solicitar(token(GARCOM), pedido, "edicao", "Sem cebola");
+        assertEquals(409, aceitarSolicitacao(token(GESTOR), response.jsonPath().getInt("id")).statusCode(),
+                "Solicitação sem alteração estruturada foi aceita pelo aceite");
+        response = solicitar(token(GARCOM), pedido, "exclusao", "Cliente desistiu");
+        assertEquals(400, aceitarSolicitacao(token(GESTOR), response.jsonPath().getInt("id")).statusCode(),
+                "Solicitação de exclusão foi aceita pelo aceite");
+
+        LOGGER.info("Gestor também troca o nome do cliente ao editar o pedido");
+        itemNovo = ((Number) DbUtils.buscarValor("SELECT id_item FROM public.item_pedido WHERE id_pedido = ? AND id_item <> ?",
+                pedido, outroItem)).intValue();
+        Map<String, Object> mantido = new HashMap<>(Map.of("id", outroItem, "quantidade", 1));
+        Map<String, Object> novo = new HashMap<>(Map.of("id", itemNovo, "quantidade", 2));
+        response = como(token(GESTOR)).body(Map.of("itens", List.of(mantido, novo), "nomeComanda", "Carlos"))
+                .when().put(caminho + "/" + pedido).then().extract().response();
+        assertEquals(200, response.statusCode(), "Gestor não conseguiu editar o nome do cliente");
+        assertEquals("Carlos", valorDoPedido("nome_comanda", pedido), "Edição não trocou o nome do cliente");
     }
 
     //testa o gestor alocando e realocando o item ao chef, com o chef atual sendo o único que pode atualizar o item.
